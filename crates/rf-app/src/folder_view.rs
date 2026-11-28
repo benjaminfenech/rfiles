@@ -373,7 +373,7 @@ pub struct FolderView {
     pub(crate) entries: Vec<Entry>,
     /// Search mode only: parent folder of each entry (aligned with `entries`).
     parents: Vec<Arc<std::path::Path>>,
-    visible: Vec<u32>,
+    pub(crate) visible: Vec<u32>,
     /// The entries in sort order, for the sort and the entries generation it was made with.
     sorted_cache: Option<(SortSpec, u64, Arc<Vec<u32>>)>,
     /// Changes whenever `entries` do (cache key of `sorted_cache`).
@@ -1972,7 +1972,7 @@ impl FolderView {
 
     // ---------- selection ----------
 
-    fn select_only(&mut self, vi: usize) {
+    pub(crate) fn select_only(&mut self, vi: usize) {
         self.selected.clear();
         if let Some(&ei) = self.visible.get(vi) {
             self.selected.insert(ei);
@@ -2174,6 +2174,7 @@ impl FolderView {
                         .border_1()
                         .border_color(p.accent)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .key_context("RenameBox")
                         .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_1().text_xs().text_center())
                         .into_any_element(),
                     None => div()
@@ -3373,6 +3374,7 @@ impl FolderView {
                     .border_1()
                     .border_color(p.accent)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .key_context("RenameBox")
                     .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_0())
                     .into_any_element(),
                 None => div()
@@ -4337,6 +4339,8 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &PasteIntoSelected, window, cx| this.paste_into_selected(window, cx)))
             .on_action(cx.listener(|this, _: &DeleteItems, w, cx| this.delete_selected(false, w, cx)))
             .on_action(cx.listener(|this, _: &DeletePermanently, w, cx| this.delete_selected(true, w, cx)))
+            .on_action(cx.listener(|this, _: &RenameNext, w, cx| this.rename_tab(false, w, cx)))
+            .on_action(cx.listener(|this, _: &RenamePrev, w, cx| this.rename_tab(true, w, cx)))
             .on_action(cx.listener(|this, _: &RenameItem, window, cx| {
                 if this.selected.len() > 1 {
                     cx.emit(FolderEvent::BulkRename(this.selection_paths()));
