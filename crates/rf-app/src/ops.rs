@@ -607,6 +607,37 @@ impl FolderView {
         cx.notify();
     }
 
+    /// Duplicate (Ctrl+Alt+D): a copy of each selected item beside it ("name (2).ext"), then
+    /// the copies selected (one copy: ready to rename). From rustyfiles 0.9.5.
+    pub fn duplicate_selected(&mut self, cx: &mut Context<Self>) {
+        if self.is_search() {
+            return;
+        }
+        let Some(dir) = self.current_dir() else { return };
+        if crate::archive_view::split(&dir).is_some() || rf_linux::remote::is_remote(&dir) {
+            return;
+        }
+        let paths = self.selection_paths();
+        if paths.is_empty() {
+            return;
+        }
+        let this = cx.entity().downgrade();
+        let here = dir.clone();
+        crate::status_center::transfer_then(cx, Transfer::Copy, paths, dir, move |arrived, cx| {
+            let mut names: Vec<String> = arrived.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+            let _ = this.update(cx, |v, cx| {
+                if v.current_dir().as_deref() != Some(here.as_path()) {
+                    return;
+                }
+                if names.len() == 1 {
+                    v.expect_new_item(names.pop(), cx);
+                } else {
+                    v.select_when_listed(names, cx);
+                }
+            });
+        });
+    }
+
     /// "Create link": a link to each item beside it (in the item's own folder).
     pub fn create_links_beside(&mut self, items: Vec<PathBuf>, cx: &mut Context<Self>) {
         let mut by_dir: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();

@@ -86,6 +86,7 @@ fn commands() -> Vec<Cmd> {
         cmd!("Paste into selected folder", "Ctrl+Shift+V", L::ClipboardPaste, PasteIntoSelected),
         cmd!("Move to Trash", "Del", L::Trash, DeleteItems),
         cmd!("Delete permanently", "Shift+Del", L::TrashOff, DeletePermanently),
+        cmd!("Duplicate", "Ctrl+Alt+D", L::CopyPlus, DuplicateItems),
         cmd!("Rename", "F2", L::Pencil, RenameItem),
         cmd!("Undo", "Ctrl+Z", L::Undo2, Undo),
         cmd!("Copy path", "Ctrl+Shift+C", L::Link, CopyPath),
