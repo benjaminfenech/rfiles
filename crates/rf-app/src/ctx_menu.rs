@@ -187,6 +187,9 @@ impl FolderView {
             let sel = items.to_vec();
             v.push(Item::action(t!("Create link"), icon(L::Link), act(me, move |v, _, cx| v.create_links_beside(sel.clone(), cx))));
         }
+        if crate::archive_view::split(dir).is_none() && !self.is_search() {
+            v.push(Item::action(t!("Duplicate"), icon(L::CopyPlus), act(me, |v, _, cx| v.duplicate_selected(cx))).hint("Ctrl+Alt+D"));
+        }
         if !self.is_search() {
             let sel = items.to_vec();
             v.push(Item::action(t!("New folder with selection"), icon(L::FolderInput), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))));

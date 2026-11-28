@@ -4373,6 +4373,7 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &PasteIntoSelected, window, cx| this.paste_into_selected(window, cx)))
             .on_action(cx.listener(|this, _: &DeleteItems, w, cx| this.delete_selected(false, w, cx)))
             .on_action(cx.listener(|this, _: &DeletePermanently, w, cx| this.delete_selected(true, w, cx)))
+            .on_action(cx.listener(|this, _: &DuplicateItems, _, cx| this.duplicate_selected(cx)))
             .on_action(cx.listener(|this, _: &RenameItem, window, cx| {
                 if this.selected.len() > 1 {
                     cx.emit(FolderEvent::BulkRename(this.selection_paths()));
