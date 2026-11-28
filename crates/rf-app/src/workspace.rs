@@ -1320,8 +1320,13 @@ impl Workspace {
     }
 
     /// Tab (arrives as the input's unhandled `IndentInline`): takes the highlighted (or first)
-    /// completion into the text and lists its children.
+    /// completion into the text and lists its children. With no completions listed, Tab
+    /// moves on to the file list, as in Explorer.
     fn accept_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_address && self.addr_suggest.is_empty() {
+            self.focus_active(window, cx);
+            return;
+        }
         if !self.editing_address || self.addr_suggest.is_empty() {
             cx.propagate();
             return;
@@ -2074,6 +2079,14 @@ impl Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &gpui_kit::component::input::IndentInline, window, cx| this.accept_suggestion(window, cx)))
+            // Shift+Tab: back to the file list too
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::OutdentInline, window, cx| {
+                if this.editing_address {
+                    this.focus_active(window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .when(searching, |d| d.child(Icon::new(L::Search).size(px(14.)).text_color(p.text_secondary)))
             .child(div().flex_1().min_w_0().overflow_hidden().child(field))
             .children(suggestions.filter(|_| !searching))

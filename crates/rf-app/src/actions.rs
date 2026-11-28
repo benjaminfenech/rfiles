@@ -183,6 +183,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-t", ReopenClosedTab, None),
         KeyBinding::new("ctrl-l", FocusAddress, None),
         KeyBinding::new("alt-d", FocusAddress, None),
+        // Tab from the file list to the address bar (and Tab there back to the list)
+        KeyBinding::new("tab", FocusAddress, f),
+        KeyBinding::new("shift-tab", FocusAddress, f),
         KeyBinding::new("ctrl-f", FocusSearch, None),
         KeyBinding::new("ctrl-e", FocusSearch, None),
         KeyBinding::new("ctrl-h", ToggleHidden, None),
