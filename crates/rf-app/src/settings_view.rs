@@ -2110,7 +2110,6 @@ fn open_url(url: &str) {
     });
 }
 
-const REPO_URL: &str = "https://github.com/benjaminfenech/rfiles";
 const ISSUES_URL: &str = "https://github.com/benjaminfenech/rfiles/issues/new";
 const RELEASES_URL: &str = "https://github.com/benjaminfenech/rfiles/releases";
 /// The project rfiles grew out of.
@@ -2179,7 +2178,6 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             sw("auto-upd", p, cx.global::<Settings>().auto_update, |s, v| s.auto_update = v),
         ),
         section(p, "GitHub"),
-        link_row(p, "gh-star", L::Star, t!("Star it on GitHub"), Some(t!("If rfiles is useful to you, it helps others find it.")), |_, _| open_url(REPO_URL)),
         link_row(p, "gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, |_, _| open_url(ISSUES_URL)),
         link_row(p, "gh-notes", L::ScrollText, t!("Release notes"), None, |_, _| open_url(RELEASES_URL)),
         // rfiles began as the Linux port of rustyfiles
