@@ -822,22 +822,40 @@ impl FolderView {
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
+        let from = self.location().clone();
         if self.history.back().is_some() {
+            self.select_came_from(&from, cx);
             self.load(cx);
         }
     }
 
     pub fn forward(&mut self, cx: &mut Context<Self>) {
+        let from = self.location().clone();
         if self.history.forward().is_some() {
+            self.select_came_from(&from, cx);
             self.load(cx);
         }
     }
 
     /// Jumps `n` steps through history (from the back/forward button menus).
     pub fn jump(&mut self, back: bool, n: usize, cx: &mut Context<Self>) {
+        let from = self.location().clone();
         let moved = if back { self.history.back_n(n) } else { self.history.forward_n(n) };
         if moved {
+            self.select_came_from(&from, cx);
             self.load(cx);
+        }
+    }
+
+    /// Back (or forward) from a folder inside the one now shown: the subfolder that leads to
+    /// it gets selected, as going up does (Settings → "Select the previous folder when going
+    /// up").
+    fn select_came_from(&mut self, from: &Location, cx: &mut Context<Self>) {
+        if !cx.global::<crate::settings::Settings>().select_previous_on_up {
+            return;
+        }
+        if let Some(name) = came_from_child(from.path(), self.location().path()) {
+            self.reselect = Some(name);
         }
     }
 
@@ -3977,6 +3995,13 @@ impl FolderView {
     }
 }
 
+/// The child of `to` that leads to `from` (`/a` from `/a/b/c` → `b`), when `from` is inside
+/// `to`.
+fn came_from_child(from: Option<&std::path::Path>, to: Option<&std::path::Path>) -> Option<String> {
+    let rest = from?.strip_prefix(to?).ok()?;
+    rest.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned())
+}
+
 /// Columns for a row of equal cards: as many as fit at `min` width, but enough that none is
 /// wider than `max` (all columns share the width evenly).
 fn tile_cols(avail: f32, min: f32, max: f32, gap: f32) -> u16 {
@@ -3988,6 +4013,17 @@ fn tile_cols(avail: f32, min: f32, max: f32, gap: f32) -> u16 {
 #[cfg(test)]
 mod tile_tests {
     use super::tile_cols;
+
+    #[test]
+    fn back_selects_the_way_back() {
+        use std::path::Path;
+        let c = |f: &str, t: &str| super::came_from_child(Some(Path::new(f)), Some(Path::new(t)));
+        assert_eq!(c("/a/b/c", "/a").as_deref(), Some("b"));
+        assert_eq!(c("/a/b", "/a").as_deref(), Some("b"));
+        assert_eq!(c("/a", "/a"), None);
+        assert_eq!(c("/x/y", "/a"), None);
+        assert_eq!(super::came_from_child(None, Some(Path::new("/a"))), None);
+    }
 
     #[test]
     fn cards_stay_between_min_and_max_and_equal() {
