@@ -318,7 +318,7 @@ impl FolderView {
                     crate::prompt::Button::new(t!("Delete"), crate::prompt::Kind::Danger, move |_, _, cx| {
                         crate::archive_view::delete_inside(cx, archive.clone(), inners.clone());
                         Ok(())
-                    }),
+                    }).on_enter(),
                     crate::prompt::Button::cancel(),
                 ],
                 window,
@@ -353,7 +353,7 @@ impl FolderView {
                 crate::prompt::Button::new(t!("Delete"), if permanent { crate::prompt::Kind::Danger } else { crate::prompt::Kind::Primary }, move |_, _, cx| {
                     crate::status_center::delete(cx, paths.clone(), permanent);
                     Ok(())
-                }),
+                }).on_enter(),
                 crate::prompt::Button::cancel(),
             ],
             window,
@@ -482,6 +482,20 @@ impl FolderView {
         });
         self.set_renaming(Some((ei, input)), Some(sub));
         cx.notify();
+    }
+
+    /// Tab in the rename box: keeps this name and renames the next item (Shift+Tab: the one
+    /// before), as Explorer does. The Tab key gets here through [`rename_keys`].
+    pub(crate) fn rename_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ei) = self.renaming.as_ref().map(|r| r.0) else { return };
+        // the neighbour in the list as it is now (the renamed item may move once it's sorted)
+        let next = self.visible.iter().position(|&i| i == ei).and_then(|vi| if back { vi.checked_sub(1) } else { Some(vi + 1) }).filter(|&vi| vi < self.visible.len());
+        self.commit_rename(window, cx);
+        let Some(vi) = next else { return };
+        // the next item keeps the selection, not the one just renamed
+        self.clear_reselect();
+        self.select_only(vi);
+        self.begin_rename(window, cx);
     }
 
     pub fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -865,4 +879,19 @@ mod name_tests {
         assert!(!invalid_file_name("notes: 2026?") && !invalid_file_name("dot.") && !invalid_file_name("a\\b"));
         assert!(invalid_file_name(".") && invalid_file_name(".."));
     }
+}
+
+/// Tab and Shift+Tab in a rename box rename the next or previous item. Taken before the
+/// window's own Tab handling (which would move the focus out of the box).
+pub fn rename_keys(cx: &mut App) {
+    cx.intercept_keystrokes(|ev, window, cx| {
+        let ks = &ev.keystroke;
+        if ks.key != "tab" || ks.modifiers.control || ks.modifiers.alt || !ev.context_stack.iter().any(|c| c.contains("RenameBox")) {
+            return;
+        }
+        let action: Box<dyn Action> = if ks.modifiers.shift { Box::new(crate::actions::RenamePrev) } else { Box::new(crate::actions::RenameNext) };
+        window.dispatch_action(action, cx);
+        cx.stop_propagation();
+    })
+    .detach();
 }

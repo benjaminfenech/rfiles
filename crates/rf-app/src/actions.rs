@@ -9,6 +9,8 @@ gpui_kit::actions!(
         GoHome,
         GoOverview,
         DuplicateItems,
+        RenameNext,
+        RenamePrev,
         Refresh,
         OpenSelected,
         SelectNext,
