@@ -8,6 +8,8 @@ gpui_kit::actions!(
         GoUp,
         GoHome,
         GoOverview,
+        RenameNext,
+        RenamePrev,
         Refresh,
         OpenSelected,
         SelectNext,

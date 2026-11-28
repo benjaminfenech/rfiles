@@ -358,6 +358,7 @@ pub fn main() {
         actions::bind_user(cx);
         // the terminal pane gets every key but F4 before the app's shortcuts do
         terminal_pane::intercept(cx);
+        ops::rename_keys(cx);
         keymap_editor::init(cx);
         if let Some(page) = &settings_arg {
             settings_view::open_page(

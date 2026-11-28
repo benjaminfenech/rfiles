@@ -484,6 +484,20 @@ impl FolderView {
         cx.notify();
     }
 
+    /// Tab in the rename box: keeps this name and renames the next item (Shift+Tab: the one
+    /// before), as Explorer does. The Tab key gets here through [`rename_keys`].
+    pub(crate) fn rename_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ei) = self.renaming.as_ref().map(|r| r.0) else { return };
+        // the neighbour in the list as it is now (the renamed item may move once it's sorted)
+        let next = self.visible.iter().position(|&i| i == ei).and_then(|vi| if back { vi.checked_sub(1) } else { Some(vi + 1) }).filter(|&vi| vi < self.visible.len());
+        self.commit_rename(window, cx);
+        let Some(vi) = next else { return };
+        // the next item keeps the selection, not the one just renamed
+        self.clear_reselect();
+        self.select_only(vi);
+        self.begin_rename(window, cx);
+    }
+
     pub fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_renaming(None, None);
         window.focus(&self.focus, cx);
@@ -834,4 +848,19 @@ mod name_tests {
         assert!(!invalid_file_name("notes: 2026?") && !invalid_file_name("dot.") && !invalid_file_name("a\\b"));
         assert!(invalid_file_name(".") && invalid_file_name(".."));
     }
+}
+
+/// Tab and Shift+Tab in a rename box rename the next or previous item. Taken before the
+/// window's own Tab handling (which would move the focus out of the box).
+pub fn rename_keys(cx: &mut App) {
+    cx.intercept_keystrokes(|ev, window, cx| {
+        let ks = &ev.keystroke;
+        if ks.key != "tab" || ks.modifiers.control || ks.modifiers.alt || !ev.context_stack.iter().any(|c| c.contains("RenameBox")) {
+            return;
+        }
+        let action: Box<dyn Action> = if ks.modifiers.shift { Box::new(crate::actions::RenamePrev) } else { Box::new(crate::actions::RenameNext) };
+        window.dispatch_action(action, cx);
+        cx.stop_propagation();
+    })
+    .detach();
 }
