@@ -32,6 +32,15 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.13.0" date="2026-11-28">
+      <description>
+        <p>
+          Duplicate, Tab to rename the next item, cut files shown faded, dropping files on the
+          Trash, Back selecting the folder you came from, Enter confirming a permanent delete,
+          and Tab between the file list and the address bar.
+        </p>
+      </description>
+    </release>
     <release version="0.12.1" date="2026-11-15">
       <description>
         <p>

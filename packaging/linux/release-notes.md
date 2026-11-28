@@ -1,10 +1,19 @@
-The update dot now also shows on About in Settings and on the Updates card, so it's clear what it's for.
+Small things that make everyday work quicker: Duplicate, Tab to rename the next item, faded cut files, and dropping files on the Trash.
 
-## What's new since 0.12.0
+## What's new since 0.12.1
 
-- **Update dot on About.** When a newer rfiles is out (or one is installed and waits for a restart), the dot on Settings in the sidebar now also shows on About in the Settings page list and on the Updates card, where the Install button is.
+- **Duplicate** (Ctrl+Alt+D, or the right-click menu): a copy of each selected item next to it, named "name (2)". One copy opens ready to rename.
+- **Rename one item after another:** Tab in the rename box keeps the name and starts renaming the next item; Shift+Tab goes to the one before.
+- **Cut files show faded** until they're pasted, or until anything else is copied in any app.
+- **Drop files on the Trash** in the sidebar to move them there.
+- **Back selects the folder you came from**, as Up already did (same setting).
+- **Enter confirms a permanent delete** (Shift+Delete). Other risky buttons, like discarding git changes, still need a click.
+- **Tab moves between the file list and the address bar.** With folder suggestions showing, Tab still takes one.
+- The About page no longer asks for a star on GitHub.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the status bar's "rfiles 0.12.1 available", or the dot on Settings). From 0.7.0 or older, install by hand once as below.
+Several of these come from rustyfiles 0.8.6–1.0.2.
+
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.13.0 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 
