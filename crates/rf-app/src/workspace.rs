@@ -2825,7 +2825,7 @@ impl Workspace {
             ));
         }
         col = col.child(div().h_2());
-        col = col.child(self.sidebar_item(
+        let trash = self.sidebar_item(
             "sb-recycle".into(),
             L::Trash,
             p.text_secondary,
@@ -2835,7 +2835,16 @@ impl Workspace {
             None,
             p,
             cx,
-        ));
+        );
+        // files dropped on the Trash go there, as Delete does
+        col = col.child(
+            div()
+                .id("sb-trash-drop")
+                .rounded(theme::RADIUS_SM)
+                .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_1().border_color(drop_border))
+                .on_drop(|paths: &ExternalPaths, _, cx| trash_dropped(paths, cx))
+                .child(trash),
+        );
         let settings = self.sidebar_item(
             "sb-settings".into(),
             L::Settings,
@@ -3076,6 +3085,19 @@ pub fn open_in_ide(dir: PathBuf, ide: String) {
             log::warn!("open in editor: {e}");
         }
     });
+}
+
+/// Files dropped on the Trash in the sidebar: moved to the Trash (they can be restored from
+/// there). Items already in the Trash, and things that aren't files on disk, are left alone.
+fn trash_dropped(paths: &ExternalPaths, cx: &mut App) {
+    let trash = dirs::data_dir().map(|d| d.join("Trash"));
+    let items: Vec<PathBuf> = crate::file_drag::take(paths)
+        .into_iter()
+        .filter(|p| std::fs::symlink_metadata(p).is_ok() && !trash.as_ref().is_some_and(|t| p.starts_with(t)))
+        .collect();
+    if !items.is_empty() {
+        crate::status_center::delete(cx, items, false);
+    }
 }
 
 fn drop_files(paths: &ExternalPaths, dest: PathBuf, cx: &mut App) {
