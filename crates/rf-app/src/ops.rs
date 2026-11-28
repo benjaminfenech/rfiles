@@ -318,7 +318,7 @@ impl FolderView {
                     crate::prompt::Button::new(t!("Delete"), crate::prompt::Kind::Danger, move |_, _, cx| {
                         crate::archive_view::delete_inside(cx, archive.clone(), inners.clone());
                         Ok(())
-                    }),
+                    }).on_enter(),
                     crate::prompt::Button::cancel(),
                 ],
                 window,
@@ -353,7 +353,7 @@ impl FolderView {
                 crate::prompt::Button::new(t!("Delete"), if permanent { crate::prompt::Kind::Danger } else { crate::prompt::Kind::Primary }, move |_, _, cx| {
                     crate::status_center::delete(cx, paths.clone(), permanent);
                     Ok(())
-                }),
+                }).on_enter(),
                 crate::prompt::Button::cancel(),
             ],
             window,

@@ -19,6 +19,8 @@ pub struct Button {
     pub label: SharedString,
     pub kind: Kind,
     pub run: OnButton,
+    /// Enter presses it (a Primary button is pressed by Enter anyway).
+    pub enter: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -30,7 +32,13 @@ pub enum Kind {
 
 impl Button {
     pub fn new(label: impl Into<SharedString>, kind: Kind, run: impl Fn(Option<String>, &mut Window, &mut App) -> Result<(), String> + 'static) -> Self {
-        Self { label: label.into(), kind, run: Rc::new(run) }
+        Self { label: label.into(), kind, run: Rc::new(run), enter: false }
+    }
+    /// Enter presses this button even though it isn't the Primary one (a Danger button the
+    /// user has just asked for, like Delete permanently).
+    pub fn on_enter(mut self) -> Self {
+        self.enter = true;
+        self
     }
     /// A button that just closes.
     pub fn cancel() -> Self {
@@ -172,7 +180,8 @@ impl DialogView {
     }
 
     fn press_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.buttons.iter().position(|b| b.kind == Kind::Primary) {
+        let ix = self.buttons.iter().position(|b| b.enter).or_else(|| self.buttons.iter().position(|b| b.kind == Kind::Primary));
+        if let Some(ix) = ix {
             self.press(ix, window, cx);
         }
     }
