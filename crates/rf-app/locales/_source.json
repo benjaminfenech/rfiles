@@ -5585,5 +5585,9 @@
  {
   "id": "bced4de2",
   "en": "Collapse or expand all groups"
+ },
+ {
+  "id": "d3ce758c",
+  "en": "Fill the List column by column"
  }
 ]

@@ -136,6 +136,10 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
     let w_hidden = weak.clone();
     let ext = s.show_extensions;
     let adaptive = s.default_view == crate::settings::DefaultView::Adaptive;
+    // the List as Explorer's: each column filled from the top, scrolled sideways (only while
+    // the List is shown)
+    let columns_first = s.list_columns_first;
+    let list_shown = mode == ViewMode::Grid && style == GridStyle::List;
     let (d, sh) = (dual.get(), shelf.get());
     let dual2 = dual.clone();
     let shelf2 = shelf.clone();
@@ -149,6 +153,15 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .child(section(p, t!("Size")).when(!enabled, |d| d.text_color(p.text_tertiary)))
         .child(slider)
         .child(size_icons)
+        .when(list_shown, |d| {
+            d.child(row(
+                t!("Fill the List column by column"),
+                crate::settings_view::switch("lt-colfirst", p, columns_first, move |window, cx| {
+                    crate::settings::update(cx, |s| s.list_columns_first = !columns_first);
+                    window.refresh();
+                }),
+            ))
+        })
         .child(divider(p))
         .child(row(
             t!("Hidden items"),
