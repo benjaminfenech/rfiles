@@ -199,6 +199,9 @@ impl Default for MenuPrefs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ColumnPrefs {
+    /// The order of the columns after Name, by name (`size`, `type`…), as their headers were
+    /// dragged; columns it doesn't name keep their default place.
+    pub order: Vec<String>,
     pub modified: bool,
     pub created: bool,
     pub kind: bool,
@@ -228,6 +231,7 @@ pub struct ColumnPrefs {
 impl Default for ColumnPrefs {
     fn default() -> Self {
         Self {
+            order: Vec::new(),
             modified: true,
             created: false,
             kind: true,
