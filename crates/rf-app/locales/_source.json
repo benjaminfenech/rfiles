@@ -5573,5 +5573,17 @@
  {
   "id": "fc330336",
   "en": "Duplicate"
+ },
+ {
+  "id": "91b26722",
+  "en": "Expand all groups"
+ },
+ {
+  "id": "e119bddb",
+  "en": "Collapse all groups"
+ },
+ {
+  "id": "bced4de2",
+  "en": "Collapse or expand all groups"
  }
 ]

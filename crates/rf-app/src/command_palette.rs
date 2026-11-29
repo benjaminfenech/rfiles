@@ -87,6 +87,7 @@ fn commands() -> Vec<Cmd> {
         cmd!("Move to Trash", "Del", L::Trash, DeleteItems),
         cmd!("Delete permanently", "Shift+Del", L::TrashOff, DeletePermanently),
         cmd!("Duplicate", "Ctrl+Alt+D", L::CopyPlus, DuplicateItems),
+        cmd!("Collapse or expand all groups", "Ctrl+Shift+G", L::ChevronsDownUp, ToggleAllGroups),
         cmd!("Rename", "F2", L::Pencil, RenameItem),
         cmd!("Undo", "Ctrl+Z", L::Undo2, Undo),
         cmd!("Copy path", "Ctrl+Shift+C", L::Link, CopyPath),

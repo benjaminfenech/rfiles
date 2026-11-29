@@ -1710,6 +1710,38 @@ impl FolderView {
     }
 
     /// A click on a group's header: the group folds away, or comes back.
+    /// The labels of the groups the list is split into now (folded ones too).
+    fn group_labels(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Header(label, _) => Some(label.to_string()),
+                Row::Item(_) => None,
+            })
+            .collect()
+    }
+
+    /// Whether every group is folded (then "expand all" is what's offered).
+    pub(crate) fn all_groups_folded(&self) -> bool {
+        let labels = self.group_labels();
+        !labels.is_empty() && labels.iter().all(|l| self.collapsed.contains(l))
+    }
+
+    /// Ctrl+Shift+G: folds every group, or opens them all when they're all folded. From
+    /// rustyfiles 0.9.6.
+    pub(crate) fn toggle_all_groups(&mut self, cx: &mut Context<Self>) {
+        if self.group == GroupBy::None {
+            return;
+        }
+        if self.all_groups_folded() {
+            self.collapsed.clear();
+        } else {
+            self.collapsed.extend(self.group_labels());
+        }
+        self.rebuild_visible();
+        cx.notify();
+    }
+
     fn toggle_group(&mut self, label: &str, cx: &mut Context<Self>) {
         if !self.collapsed.remove(label) {
             self.collapsed.insert(label.to_string());
@@ -3627,13 +3659,15 @@ impl FolderView {
 
     fn render_details(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let count = self.visible.len();
+        // every group folded leaves no items but the headers: not an empty folder
+        let empty = count == 0 && self.rows.is_empty();
         // Details and Grid get a scrollbar over the list (Columns has one list per column).
         let mut list_body = false;
         let body: AnyElement = if let Some(err) = &self.error {
             empty_state(p, L::TriangleAlert, crate::i18n::td(err), t!("Couldn't open folder")).into_any_element()
-        } else if count == 0 && self.loading && self.load_started.elapsed() >= SLOW_LOAD {
+        } else if empty && self.loading && self.load_started.elapsed() >= SLOW_LOAD {
             empty_state(p, L::LoaderCircle, t!("Loading…").to_string(), "").into_any_element()
-        } else if count == 0 && !self.loading {
+        } else if empty && !self.loading {
             if let Location::Search { root, query } = self.location().clone() {
                 self.empty_search(p, root, query, cx)
             } else {
@@ -4375,6 +4409,7 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &PasteIntoSelected, window, cx| this.paste_into_selected(window, cx)))
             .on_action(cx.listener(|this, _: &DeleteItems, w, cx| this.delete_selected(false, w, cx)))
             .on_action(cx.listener(|this, _: &DeletePermanently, w, cx| this.delete_selected(true, w, cx)))
+            .on_action(cx.listener(|this, _: &ToggleAllGroups, _, cx| this.toggle_all_groups(cx)))
             .on_action(cx.listener(|this, _: &DuplicateItems, _, cx| this.duplicate_selected(cx)))
             .on_action(cx.listener(|this, _: &RenameNext, w, cx| this.rename_tab(false, w, cx)))
             .on_action(cx.listener(|this, _: &RenamePrev, w, cx| this.rename_tab(true, w, cx)))
