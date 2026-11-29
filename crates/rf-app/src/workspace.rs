@@ -147,6 +147,8 @@ pub struct Workspace {
     _width_save: Option<Task<()>>,
     /// The terminal pane's height.
     term_h: f32,
+    /// The first pane's share of a split tab.
+    split: f32,
     palette: Option<Entity<crate::command_palette::CommandPalette>>,
     bulk: Option<Entity<crate::bulk_rename::BulkRename>>,
     /// Last window title / session snapshot we pushed (avoid redundant work every frame).
@@ -505,6 +507,7 @@ impl Workspace {
             preview_w: prefs.preview_width.clamp(PREVIEW_MIN, PREVIEW_MAX),
             _width_save: None,
             term_h: prefs.terminal_height.clamp(TERM_MIN, 2000.),
+            split: prefs.dual_pane_split.clamp(SPLIT_MIN, 1. - SPLIT_MIN),
             palette: None,
             bulk: None,
             last_title: String::new(),
@@ -1493,6 +1496,25 @@ impl Workspace {
     }
 
     /// Live terminal resize (drag its top edge); kept in settings like the pane widths.
+    /// The divider between split panes moved: the first pane gets `share` of the room. Kept in
+    /// settings like the pane widths.
+    fn set_split(&mut self, share: f32, cx: &mut Context<Self>) {
+        let share = share.clamp(SPLIT_MIN, 1. - SPLIT_MIN);
+        if (self.split - share).abs() < 0.002 {
+            return;
+        }
+        self.split = share;
+        cx.update_global::<crate::settings::Settings, _>(|s, _| s.dual_pane_split = share);
+        self._width_save = Some(cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            let _ = cx.update(|cx| {
+                let snapshot = cx.global::<crate::settings::Settings>().clone();
+                std::thread::spawn(move || snapshot.save());
+            });
+        }));
+        cx.notify();
+    }
+
     fn set_terminal_height(&mut self, h: f32, max: f32, cx: &mut Context<Self>) {
         let h = h.clamp(TERM_MIN, max.max(TERM_MIN));
         if (self.term_h - h).abs() < 0.5 {
@@ -3037,6 +3059,11 @@ const TERM_MIN: f32 = 90.;
 /// Drag payloads for the pane edges.
 #[derive(Clone)]
 struct ResizeTerminal;
+/// The divider between the two panes of a split tab.
+#[derive(Clone)]
+struct ResizeSplit;
+/// The smallest share either pane of a split tab keeps.
+const SPLIT_MIN: f32 = 0.15;
 #[derive(Clone)]
 struct ResizeSidebar;
 #[derive(Clone)]
@@ -3353,9 +3380,13 @@ impl Render for Workspace {
             None => div().size_full().child(tab_state.left.clone()).into_any_element(),
             Some(right) => {
                 let side_by_side = cx.global::<crate::settings::Settings>().dual_pane_vertical;
+                let share = self.split;
                 let pane = |view: Entity<FolderView>, is_right: bool, active: bool, cx: &mut Context<Self>| {
                     div()
-                        .flex_1()
+                        // the first pane takes its share, the second the rest
+                        .when(is_right, |d| d.flex_1())
+                        .when(!is_right && side_by_side, |d| d.flex_none().w(relative(share)))
+                        .when(!is_right && !side_by_side, |d| d.flex_none().h(relative(share)))
                         .min_w_0()
                         .min_h_0()
                         .when(side_by_side, |d| d.h_full())
@@ -3371,11 +3402,34 @@ impl Render for Workspace {
                 };
                 let left = pane(tab_state.left.clone(), false, !tab_state.right_active, cx);
                 let right = pane(right.clone(), true, tab_state.right_active, cx);
-                if side_by_side {
-                    h_flex().size_full().child(left).child(div().w(px(1.)).h_full().bg(p.divider)).child(right).into_any_element()
-                } else {
-                    v_flex().size_full().child(left).child(div().h(px(1.)).w_full().bg(p.divider)).child(right).into_any_element()
-                }
+                // the divider: a line with a wider strip to drag (a double click halves the room)
+                let grab = div()
+                    .id("split-divider")
+                    .absolute()
+                    .when(side_by_side, |d| d.top_0().bottom_0().left(px(-3.)).w(px(7.)).cursor_col_resize())
+                    .when(!side_by_side, |d| d.left_0().right_0().top(px(-3.)).h(px(7.)).cursor_row_resize())
+                    .on_drag(ResizeSplit, |_, _, _, cx| cx.new(|_| ResizeGhost))
+                    .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                        if ev.click_count() == 2 {
+                            this.set_split(0.5, cx);
+                        }
+                    }));
+                let line = div().relative().flex_shrink_0().bg(p.divider).when(side_by_side, |d| d.w(px(1.)).h_full()).when(!side_by_side, |d| d.h(px(1.)).w_full()).child(grab);
+                let row = if side_by_side { h_flex() } else { v_flex() };
+                row.size_full()
+                    .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<ResizeSplit>, _, cx| {
+                        let b = e.bounds;
+                        let share = if side_by_side {
+                            f32::from(e.event.position.x - b.left()) / f32::from(b.size.width).max(1.)
+                        } else {
+                            f32::from(e.event.position.y - b.top()) / f32::from(b.size.height).max(1.)
+                        };
+                        this.set_split(share, cx);
+                    }))
+                    .child(left)
+                    .child(line)
+                    .child(right)
+                    .into_any_element()
             }
         };
         // the tab's terminal under the file list (stacked), following its folder while idle
