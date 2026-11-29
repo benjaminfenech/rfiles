@@ -1,19 +1,19 @@
-Small things that make everyday work quicker: Duplicate, Tab to rename the next item, faded cut files, and dropping files on the Trash.
+Choose the default app for a file type, group headers in the grid, movable and scrollable columns, an Explorer-style List, and a draggable divider for split tabs.
 
-## What's new since 0.12.1
+## What's new since 0.13.0
 
-- **Duplicate** (Ctrl+Alt+D, or the right-click menu): a copy of each selected item next to it, named "name (2)". One copy opens ready to rename.
-- **Rename one item after another:** Tab in the rename box keeps the name and starts renaming the next item; Shift+Tab goes to the one before.
-- **Cut files show faded** until they're pasted, or until anything else is copied in any app.
-- **Drop files on the Trash** in the sidebar to move them there.
-- **Back selects the folder you came from**, as Up already did (same setting).
-- **Enter confirms a permanent delete** (Shift+Delete). Other risky buttons, like discarding git changes, still need a click.
-- **Tab moves between the file list and the address bar.** With folder suggestions showing, Tab still takes one.
-- The About page no longer asks for a star on GitHub.
+- **Set the default app for a file type.** Properties → Opens with is a list of the apps for that type; picking one makes it the default everywhere (xdg-open, KDE, GNOME and other apps follow it). rfiles also notices a default changed elsewhere straight away, instead of after a restart.
+- **Drag a column header to move the column** in the details view; the rows follow and the order is remembered.
+- **Columns that don't fit scroll sideways** instead of disappearing: Name stays put, and Shift+wheel, a sideways touchpad swipe or the thin bar under the columns move the rest.
+- **Group headers in the grid view** when grouping is on, with folding and arrow keys that cross the headers.
+- **Collapse or expand all groups** with Ctrl+Shift+G (also in the right-click menu).
+- **An Explorer-style List:** Layout → List → "Fill the List column by column" fills each column from the top and scrolls sideways.
+- **Drag the divider between split panes**; a double click halves them again.
+- A list with every group folded no longer says "This folder is empty".
 
-Several of these come from rustyfiles 0.8.6–1.0.2.
+Several of these come from rustyfiles 0.9.4–1.0.2.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.13.0 available"). From 0.7.0 or older, install by hand once as below.
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.0 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 

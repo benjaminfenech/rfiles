@@ -32,6 +32,16 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.14.0" date="2026-11-29">
+      <description>
+        <p>
+          Set the default app for a file type from Properties, group headers in the grid view,
+          columns that can be dragged into another order and scroll sideways when they don't
+          fit, an Explorer-style List filled column by column, collapse or expand all groups,
+          and a draggable divider between split panes.
+        </p>
+      </description>
+    </release>
     <release version="0.13.0" date="2026-11-28">
       <description>
         <p>
