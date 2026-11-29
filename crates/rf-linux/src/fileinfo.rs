@@ -57,6 +57,17 @@ pub fn size_on_disk(_path: &Path) -> Option<u64> {
 }
 /// Friendly name of the default app for the file's type.
 /// The name of the app that opens this file by default (Properties: "Opens with").
+/// The apps that can open `path`'s type, the default first: (desktop entry id, name).
+pub fn apps_for(path: &Path) -> Vec<(String, String)> {
+    crate::xdg_apps::apps_for(&crate::xdg_apps::mime_for_path(path)).into_iter().map(|a| (a.id.clone(), a.name.clone())).collect()
+}
+
+/// Makes app `id` the default for `path`'s type, for every app on the system that follows
+/// the desktop's defaults (see `default_fm::set_default_app`).
+pub fn set_opens_with(path: &Path, id: &str) -> anyhow::Result<()> {
+    crate::default_fm::set_default_app(&crate::xdg_apps::mime_for_path(path), id)
+}
+
 pub fn opens_with(path: &Path) -> Option<String> {
     crate::xdg_apps::default_app(&crate::xdg_apps::mime_for_path(path)).map(|a| a.name.clone())
 }

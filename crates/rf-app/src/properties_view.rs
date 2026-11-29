@@ -227,6 +227,8 @@ struct Loaded {
     perms: Option<Perms>,
     drive: Option<rf_linux::drives::Drive>,
     pe: Option<rf_linux::pe::PeInfo>,
+    /// Apps that can open the file's type, the default first: (desktop entry id, name).
+    apps: Vec<(String, String)>,
 }
 
 pub struct PropsView {
@@ -245,6 +247,8 @@ pub struct PropsView {
     recurse: bool,
     drive: Option<rf_linux::drives::Drive>,
     pe: Option<rf_linux::pe::PeInfo>,
+    /// Apps for "Opens with" (see `Loaded::apps`).
+    apps: Vec<(String, String)>,
     hash: Option<Entity<crate::hash_panel::HashPanel>>,
     share: ShareEdit,
     error: Option<SharedString>,
@@ -310,6 +314,7 @@ impl PropsView {
             recurse: false,
             drive: None,
             pe: None,
+            apps: Vec::new(),
             hash: None,
             share: ShareEdit::default(),
             error: None,
@@ -339,6 +344,7 @@ impl PropsView {
                 let _ = this.update_in(cx, |v, _, cx| {
                     v.drive = l.drive;
                     v.pe = l.pe;
+                    v.apps = l.apps;
                     if let Some(p) = &l.perms {
                         let mut fold = Fold::default();
                         fold.add(p);
@@ -658,6 +664,32 @@ impl PropsView {
         .detach();
     }
 
+    /// "Opens with": makes app `id` the default for this file's type, system-wide (every app
+    /// that follows the desktop's defaults, xdg-open included).
+    fn set_app(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(p) = self.single().map(Path::to_path_buf) else { return };
+        let task = cx.background_spawn(async move {
+            rf_linux::fileinfo::set_opens_with(&p, &id).map_err(|e| format!("{e:#}"))?;
+            Ok::<_, String>((rf_linux::fileinfo::opens_with(&p), rf_linux::fileinfo::apps_for(&p)))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let _ = this.update(cx, |v, cx| {
+                match r {
+                    Ok((app, apps)) => {
+                        if let Some(Ok(i)) = &mut v.info {
+                            i.opens_with = app;
+                        }
+                        v.apps = apps;
+                    }
+                    Err(e) => v.error = Some(e.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn entry(&self) -> Option<Entry> {
         let p = self.single()?;
         let Some(Ok(i)) = &self.info else { return None };
@@ -711,12 +743,45 @@ impl PropsView {
                     }
                     if !i.is_dir && !runs {
                         let app = i.opens_with.clone().unwrap_or_else(|| t!("Not chosen").to_string());
-                        card1.push(row_with(
-                            p,
-                            t!("Opens with"),
-                            app,
-                            link_button(p, "change-app", L::AppWindow, t!("Change…")).on_click(cx.listener(|v, _, window, cx| v.change_app(window, cx))).into_any_element(),
-                        ));
+                        if self.apps.is_empty() {
+                            card1.push(row_with(
+                                p,
+                                t!("Opens with"),
+                                app,
+                                link_button(p, "change-app", L::AppWindow, t!("Change…")).on_click(cx.listener(|v, _, window, cx| v.change_app(window, cx))).into_any_element(),
+                            ));
+                        } else {
+                            // the apps for this type; picking one makes it the default everywhere
+                            let apps = self.apps.clone();
+                            let current = i.opens_with.clone();
+                            let this = cx.entity().downgrade();
+                            let pick = crate::select_box::select_box("opens-with", p, app, move |_| {
+                                let mut out: Vec<crate::select_box::Choice> = apps
+                                    .iter()
+                                    .map(|(id, name)| {
+                                        let (id, this) = (id.clone(), this.clone());
+                                        crate::select_box::Choice::new(name.clone(), current.as_deref() == Some(name.as_str()), move |_, cx| {
+                                            let _ = this.update(cx, |v, cx| v.set_app(id.clone(), cx));
+                                        })
+                                    })
+                                    .collect();
+                                let this = this.clone();
+                                out.push(crate::select_box::Choice::new(t!("Choose another app"), false, move |window, cx| {
+                                    let _ = this.update(cx, |v, cx| v.change_app(window, cx));
+                                }));
+                                out
+                            });
+                            card1.push(
+                                h_flex()
+                                    .gap_3()
+                                    .py(px(4.))
+                                    .items_center()
+                                    .text_sm()
+                                    .child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(t!("Opens with")))
+                                    .child(div().w(px(240.)).child(pick))
+                                    .into_any_element(),
+                            );
+                        }
                     }
                     let loc = path.parent().map(|d| breakable(&d.to_string_lossy())).unwrap_or_default();
                     card1.push(row(p, t!("Location"), loc));
@@ -1055,6 +1120,9 @@ fn load_one(p: &Path) -> Loaded {
     let info = rf_linux::fileinfo::info(p).map_err(|e| e.to_string());
     let is_dir = info.as_ref().is_ok_and(|i| i.is_dir);
     let is_file = info.as_ref().is_ok_and(|i| !i.is_dir);
+    if is_file {
+        l.apps = rf_linux::fileinfo::apps_for(p);
+    }
     // a drive is its mount point
     if is_dir {
         l.drive = rf_linux::drives::list_drives().into_iter().find(|d| d.root == p);
