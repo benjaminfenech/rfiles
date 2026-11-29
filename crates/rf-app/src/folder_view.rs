@@ -190,6 +190,18 @@ fn grid_units(rows: &[Row], cols: usize, slices: usize) -> (Vec<GridUnit>, Vec<u
     (units, first_of_vi)
 }
 
+/// What every tile of one frame of the grid shares (see `FolderView::grid_cell`).
+#[derive(Clone, Copy)]
+struct GridCellCtx {
+    p: Palette,
+    tile_w: Pixels,
+    row_h: Pixels,
+    thumb_px: u32,
+    style: GridStyle,
+    visual_px: Pixels,
+    show_ext: bool,
+}
+
 /// A line of the details list when grouping is on.
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
@@ -564,6 +576,9 @@ pub struct FolderView {
     /// with what they were made for (rows, visible items, columns, slices per row).
     grid_units: std::rc::Rc<(Vec<GridUnit>, Vec<usize>)>,
     grid_units_for: (usize, usize, usize, usize),
+    /// Rows per column of the List filled column by column, as drawn last; 0 when the folder
+    /// isn't shown so.
+    list_rows: usize,
     /// How far the details columns after Name are scrolled sideways, px: columns that don't
     /// fit the pane are scrolled to, with the Name column standing still. Kept within
     /// `sideways_most` where it's used.
@@ -733,6 +748,7 @@ impl FolderView {
             col_drag: None,
             grid_units: Default::default(),
             grid_units_for: (0, 0, 0, 0),
+            list_rows: 0,
             h_off: 0.,
             hbar_track: std::rc::Rc::new(std::cell::Cell::new((0., 0.))),
             hbar_grab: std::rc::Rc::new(std::cell::Cell::new(0.)),
@@ -2334,8 +2350,12 @@ impl FolderView {
         } else {
             self.select_only(next);
         }
-        let row = if self.view_mode == ViewMode::Grid { self.grid_line_of(next) } else { self.list_row(next) };
-        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        if self.list_rows > 0 {
+            self.reveal_list_column(next);
+        } else {
+            let row = if self.view_mode == ViewMode::Grid { self.grid_line_of(next) } else { self.list_row(next) };
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
         cx.notify();
     }
 
@@ -2398,7 +2418,103 @@ impl FolderView {
     }
 
     fn row_step(&self) -> isize {
-        if self.view_mode == ViewMode::Grid { self.grid_cols.max(1) as isize } else { 1 }
+        if self.view_mode == ViewMode::Grid && self.list_rows == 0 { self.grid_cols.max(1) as isize } else { 1 }
+    }
+
+    /// A step sideways: an item in the grid, a column in the List filled column by column.
+    fn side_step(&self) -> isize {
+        if self.list_rows > 0 { self.list_rows as isize } else { 1 }
+    }
+
+    /// Whether the folder shows the List layout filled column by column (Layout → "Fill the
+    /// List column by column"). From rustyfiles 0.9.5.
+    fn column_list(&self, cx: &App) -> bool {
+        self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List && !self.grid_grouped() && cx.global::<crate::settings::Settings>().list_columns_first
+    }
+
+    /// The List filled column by column, as Explorer's: each column as many rows as the view is
+    /// tall, the columns side by side and scrolled sideways (the wheel too). Only the columns in
+    /// view are built. `before`: the rows per column of the last frame (the view's height is
+    /// known from the frame before: a change draws once more).
+    fn render_column_list(&mut self, before: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let count = self.visible.len();
+        let base = self.scroll.0.borrow().base_handle.clone();
+        let view = base.bounds();
+        let (row_h, tile_w) = (self.grid_row_h(), self.grid_tile_w());
+        let cw = f32::from(tile_w + GRID_GAP);
+        let view_h = if view.size.height > px(1.) { f32::from(view.size.height) } else { 480. };
+        let rows = (((view_h - LIST_PAD_TOP * 2.) / f32::from(row_h)).floor() as usize).max(1);
+        self.list_rows = rows;
+        self.grid_cols = 1;
+        if rows != before || view.size.height <= px(1.) {
+            window.request_animation_frame();
+        }
+        let cols = count.div_ceil(rows);
+        let off = -f32::from(base.offset().x);
+        let width = if view.size.width > px(1.) { f32::from(view.size.width) } else { f32::from(self.content_width) };
+        let first = (((off - LIST_PAD_LEFT) / cw).floor().max(0.) as usize).min(cols);
+        let last = (((off + width) / cw).ceil() as usize + 1).min(cols);
+        let g = GridCellCtx {
+            p: Palette::for_window(window),
+            tile_w,
+            row_h,
+            thumb_px: self.grid_thumb_px(),
+            style: GridStyle::List,
+            visual_px: px(20.),
+            show_ext: cx.global::<crate::settings::Settings>().show_extensions,
+        };
+        let mut columns = Vec::with_capacity(last.saturating_sub(first));
+        for c in first..last {
+            let mut col = v_flex().absolute().top(px(LIST_PAD_TOP)).left(px(LIST_PAD_LEFT + c as f32 * cw)).w(tile_w);
+            for vi in c * rows..((c + 1) * rows).min(count) {
+                if let Some(cell) = self.grid_cell(vi, &g, cx) {
+                    col = col.child(div().h(row_h).child(cell));
+                }
+            }
+            columns.push(col);
+        }
+        div()
+            .id("list-columns")
+            .flex_1()
+            .min_h_0()
+            .overflow_x_scroll()
+            .track_scroll(&base)
+            // the wheel's turn up and down moves the columns sideways, as in Explorer's List
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, window, cx| {
+                let d = ev.delta.pixel_delta(window.line_height());
+                if d.x.abs() > px(0.5) || d.y.abs() < px(0.5) {
+                    return;
+                }
+                let base = this.scroll.0.borrow().base_handle.clone();
+                let most = base.max_offset().x;
+                let mut o = base.offset();
+                o.x = (o.x + d.y).clamp(-most, px(0.));
+                base.set_offset(o);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(div().relative().h_full().w(px(LIST_PAD_LEFT * 2. + cols as f32 * cw)).children(columns))
+            .into_any_element()
+    }
+
+    /// Scrolls the List filled column by column so the column of visible index `vi` is in view.
+    fn reveal_list_column(&mut self, vi: usize) {
+        let rows = self.list_rows.max(1);
+        let base = self.scroll.0.borrow().base_handle.clone();
+        let width = f32::from(base.bounds().size.width);
+        let cw = f32::from(self.grid_tile_w() + GRID_GAP);
+        let left = LIST_PAD_LEFT + (vi / rows) as f32 * cw;
+        let right = left + cw + LIST_PAD_LEFT;
+        let mut o = base.offset();
+        let off = -f32::from(o.x);
+        if left - LIST_PAD_LEFT < off {
+            o.x = px(-(left - LIST_PAD_LEFT).max(0.));
+        } else if width > 1. && right > off + width {
+            o.x = px(-(right - width));
+        } else {
+            return;
+        }
+        base.set_offset(o);
     }
 
     pub fn set_view_mode(&mut self, m: ViewMode, cx: &mut Context<Self>) {
@@ -2433,11 +2549,10 @@ impl FolderView {
             GridStyle::List => px(20.),
         };
         let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
-        let drop_bg = p.selection;
-        let drop_border = p.accent;
         let mut out = Vec::with_capacity(range.len());
         let units = self.grid_grouped().then(|| self.grid_units_now());
         let (_, slice_h) = self.grid_slices();
+        let g = GridCellCtx { p, tile_w, row_h, thumb_px, style, visual_px, show_ext };
         for row in range {
             // (start, how many, the slice of the row) in the grouped Grid; a whole row otherwise
             let (start, len, part) = match units.as_ref().map(|u| u.0.get(row).cloned()) {
@@ -2475,156 +2590,7 @@ impl FolderView {
             let mut r = h_flex().w_full().h(self.grid_row_h()).gap(GRID_GAP).items_start();
             for c in 0..len {
                 let vi = start + c;
-                let Some(&ei) = self.visible.get(vi) else { break };
-                let e = &self.entries[ei as usize];
-                let selected = self.selected.contains(&ei);
-                let cat = icons::category(e);
-                let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
-                // Settings → "Show thumbnails" off: the file type's icon instead of a preview
-                let thumbs_on = cx.global::<crate::settings::Settings>().show_thumbnails;
-                let thumb = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| {
-                    self.images.update(cx, |c, cx| if thumbs_on { c.thumbnail(&d, e, thumb_px, cx) } else { c.icon(&d, e, cx) })
-                });
-                let is_thumb = icons::has_thumbnail(e);
-                let visual: AnyElement = match thumb {
-                    Some(im) => img(im)
-                        .size(visual_px)
-                        .object_fit(ObjectFit::Contain)
-                        .when(is_thumb, |i| i.rounded(px(4.)))
-                        .into_any_element(),
-                    None => Icon::new(icons::icon_for(cat))
-                        .size(visual_px * 0.6)
-                        .text_color(theme::kind_color(cat, p.dark))
-                        .into_any_element(),
-                };
-                // a symbolic link: a badge on the icon's corner
-                let visual = if e.is_symlink() {
-                    div()
-                        .relative()
-                        .child(visual)
-                        .child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .bottom_0()
-                                .p(px(2.))
-                                .rounded(px(4.))
-                                .bg(p.card_bg)
-                                .border_1()
-                                .border_color(p.border)
-                                .child(Icon::new(L::Link).size(px(12.)).text_color(p.text_secondary)),
-                        )
-                        .into_any_element()
-                } else {
-                    visual
-                };
-                let rename_input = self.renaming.as_ref().filter(|(i, _)| *i == ei).map(|(_, inp)| inp.clone());
-                let label: AnyElement = match rename_input {
-                    // the text stays where the label was: centered, the label's size
-                    Some(inp) => div()
-                        .w_full()
-                        .h(px(24.))
-                        // the label's line is shorter than the box: center the box on it
-                        .mt(px(-4.))
-                        .rounded(px(4.))
-                        .bg(p.card_bg)
-                        .border_1()
-                        .border_color(p.accent)
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .key_context("RenameBox")
-                        .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_1().text_xs().text_center())
-                        .into_any_element(),
-                    None => div()
-                        .w_full()
-                        .text_xs()
-                        .text_center()
-                        .line_clamp(2)
-                        // a longer name ends in "…" on its second line, instead of that line being
-                        // cut at both ends by the tile ("ding Page HTML Tem")
-                        .text_ellipsis()
-                        .when(dim, |d| d.opacity(0.6))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                        .child(SharedString::from(shown_name(e, show_ext)))
-                        .into_any_element(),
-                };
-                let facts = (style == GridStyle::Cards).then(|| {
-                    let mut f = vec![icons::type_label(e).to_string()];
-                    if !e.is_dir() {
-                        f.push(format::size(e.size));
-                    }
-                    f.push(format::datetime(e.modified_ms));
-                    f
-                });
-                let name_text = SharedString::from(shown_name(e, show_ext));
-                let base = match style {
-                    GridStyle::Tiles => v_flex().p_1().gap_1().items_center().child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual)).child(label),
-                    GridStyle::Cards => h_flex()
-                        .px_2()
-                        .gap_3()
-                        .items_center()
-                        .child(div().size(visual_px + px(4.)).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
-                                .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
-                        ),
-                    GridStyle::List => h_flex()
-                        .px_2()
-                        .gap_2()
-                        .items_center()
-                        .child(div().size(visual_px).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                        .child(div().flex_1().min_w_0().text_sm().whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone())),
-                };
-                let renaming_here = self.renaming.as_ref().is_some_and(|(i, _)| *i == ei);
-                let base = if style != GridStyle::Tiles && renaming_here {
-                    // the rename box replaces the name line
-                    let inp = self.renaming.as_ref().map(|(_, i)| i.clone()).unwrap();
-                    h_flex().px_2().gap_2().items_center().child(div().size(visual_px).flex_shrink_0()).child(
-                        // the box grows to the left (border + padding) so the text keeps its place
-                        div()
-                            .flex_1()
-                            .h(px(24.))
-                            .ml(px(-RENAME_INSET))
-                            .px(px(RENAME_INSET - 1.))
-                            .rounded(px(4.))
-                            .bg(p.card_bg)
-                            .border_1()
-                            .border_color(p.accent)
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_0()),
-                    )
-                } else {
-                    base
-                };
-                let cell = base
-                    .id(("cell", vi))
-                    .w(tile_w)
-                    .h(row_h - px(4.))
-                    .rounded(theme::RADIUS)
-                    // tiles: quiet fill + a thin accent outline (a pill would read as a crop)
-                    .when(selected, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
-                    .when(!selected, |d| d.border_1().border_color(transparent_black()))
-                    .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| this.on_row_mouse_down(vi, ev, window, cx)),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
-                    )
-                    .when(e.is_dir(), |d| {
-                        d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_1().border_color(drop_border))
-                            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
-                                if let Some(dest) = this.drop_target_row(ei) {
-                                    this.drop_into(dest, paths, cx);
-                                }
-                            }))
-                    });
-                let cell = self.draggable(cell, ei, cx);
+                let Some(cell) = self.grid_cell(vi, &g, cx) else { break };
                 r = r.child(cell);
             }
             match part {
@@ -2643,6 +2609,163 @@ impl FolderView {
             }
         }
         out
+    }
+
+    /// One tile of the grid (Tiles, Cards or List) for visible index `vi`; None past the end.
+    fn grid_cell(&mut self, vi: usize, g: &GridCellCtx, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let GridCellCtx { p, tile_w, row_h, thumb_px, style, visual_px, show_ext } = *g;
+        let (drop_bg, drop_border) = (p.selection, p.accent);
+        let Some(&ei) = self.visible.get(vi) else { return None };
+        let e = &self.entries[ei as usize];
+        let selected = self.selected.contains(&ei);
+        let cat = icons::category(e);
+        let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
+        // Settings → "Show thumbnails" off: the file type's icon instead of a preview
+        let thumbs_on = cx.global::<crate::settings::Settings>().show_thumbnails;
+        let thumb = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| {
+            self.images.update(cx, |c, cx| if thumbs_on { c.thumbnail(&d, e, thumb_px, cx) } else { c.icon(&d, e, cx) })
+        });
+        let is_thumb = icons::has_thumbnail(e);
+        let visual: AnyElement = match thumb {
+            Some(im) => img(im)
+                .size(visual_px)
+                .object_fit(ObjectFit::Contain)
+                .when(is_thumb, |i| i.rounded(px(4.)))
+                .into_any_element(),
+            None => Icon::new(icons::icon_for(cat))
+                .size(visual_px * 0.6)
+                .text_color(theme::kind_color(cat, p.dark))
+                .into_any_element(),
+        };
+        // a symbolic link: a badge on the icon's corner
+        let visual = if e.is_symlink() {
+            div()
+                .relative()
+                .child(visual)
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom_0()
+                        .p(px(2.))
+                        .rounded(px(4.))
+                        .bg(p.card_bg)
+                        .border_1()
+                        .border_color(p.border)
+                        .child(Icon::new(L::Link).size(px(12.)).text_color(p.text_secondary)),
+                )
+                .into_any_element()
+        } else {
+            visual
+        };
+        let rename_input = self.renaming.as_ref().filter(|(i, _)| *i == ei).map(|(_, inp)| inp.clone());
+        let label: AnyElement = match rename_input {
+            // the text stays where the label was: centered, the label's size
+            Some(inp) => div()
+                .w_full()
+                .h(px(24.))
+                // the label's line is shorter than the box: center the box on it
+                .mt(px(-4.))
+                .rounded(px(4.))
+                .bg(p.card_bg)
+                .border_1()
+                .border_color(p.accent)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .key_context("RenameBox")
+                .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_1().text_xs().text_center())
+                .into_any_element(),
+            None => div()
+                .w_full()
+                .text_xs()
+                .text_center()
+                .line_clamp(2)
+                // a longer name ends in "…" on its second line, instead of that line being
+                // cut at both ends by the tile ("ding Page HTML Tem")
+                .text_ellipsis()
+                .when(dim, |d| d.opacity(0.6))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
+                .child(SharedString::from(shown_name(e, show_ext)))
+                .into_any_element(),
+        };
+        let facts = (style == GridStyle::Cards).then(|| {
+            let mut f = vec![icons::type_label(e).to_string()];
+            if !e.is_dir() {
+                f.push(format::size(e.size));
+            }
+            f.push(format::datetime(e.modified_ms));
+            f
+        });
+        let name_text = SharedString::from(shown_name(e, show_ext));
+        let base = match style {
+            GridStyle::Tiles => v_flex().p_1().gap_1().items_center().child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual)).child(label),
+            GridStyle::Cards => h_flex()
+                .px_2()
+                .gap_3()
+                .items_center()
+                .child(div().size(visual_px + px(4.)).flex_shrink_0().flex().items_center().justify_center().child(visual))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
+                        .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
+                ),
+            GridStyle::List => h_flex()
+                .px_2()
+                .gap_2()
+                .items_center()
+                .child(div().size(visual_px).flex_shrink_0().flex().items_center().justify_center().child(visual))
+                .child(div().flex_1().min_w_0().text_sm().whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone())),
+        };
+        let renaming_here = self.renaming.as_ref().is_some_and(|(i, _)| *i == ei);
+        let base = if style != GridStyle::Tiles && renaming_here {
+            // the rename box replaces the name line
+            let inp = self.renaming.as_ref().map(|(_, i)| i.clone()).unwrap();
+            h_flex().px_2().gap_2().items_center().child(div().size(visual_px).flex_shrink_0()).child(
+                // the box grows to the left (border + padding) so the text keeps its place
+                div()
+                    .flex_1()
+                    .h(px(24.))
+                    .ml(px(-RENAME_INSET))
+                    .px(px(RENAME_INSET - 1.))
+                    .rounded(px(4.))
+                    .bg(p.card_bg)
+                    .border_1()
+                    .border_color(p.accent)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_0()),
+            )
+        } else {
+            base
+        };
+        let cell = base
+            .id(("cell", vi))
+            .w(tile_w)
+            .h(row_h - px(4.))
+            .rounded(theme::RADIUS)
+            // tiles: quiet fill + a thin accent outline (a pill would read as a crop)
+            .when(selected, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
+            .when(!selected, |d| d.border_1().border_color(transparent_black()))
+            .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| this.on_row_mouse_down(vi, ev, window, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, window, cx)),
+            )
+            .when(e.is_dir(), |d| {
+                d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg).border_1().border_color(drop_border))
+                    .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                        if let Some(dest) = this.drop_target_row(ei) {
+                            this.drop_into(dest, paths, cx);
+                        }
+                    }))
+            });
+        let cell = self.draggable(cell, ei, cx);
+        Some(cell.into_any_element())
     }
 
     fn on_row_mouse_down(&mut self, vi: usize, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -2784,7 +2907,24 @@ impl FolderView {
                     let cw = f32::from(self.grid_tile_w() + GRID_GAP);
                     let rh = f32::from(self.grid_row_h());
                     let cols = self.grid_cols.max(1);
-                    if self.grid_grouped() && y1 >= pt && x1 >= pl {
+                    if self.list_rows > 0 {
+                        // the List filled column by column: the rows and columns the band touches
+                        let rows = self.list_rows;
+                        let (pt, pl) = (LIST_PAD_TOP, LIST_PAD_LEFT);
+                        if y1 >= pt && x1 >= pl {
+                            let r0 = ((y0 - pt).max(0.0) / rh) as usize;
+                            let r1 = (((y1 - pt) / rh) as usize).min(rows - 1);
+                            let c0 = ((x0 - pl).max(0.0) / cw) as usize;
+                            let c1 = ((x1 - pl) / cw) as usize;
+                            for c in c0..=c1 {
+                                for r in r0..=r1.max(r0) {
+                                    if let Some(&ei) = self.visible.get(c * rows + r) {
+                                        sel.insert(ei);
+                                    }
+                                }
+                            }
+                        }
+                    } else if self.grid_grouped() && y1 >= pt && x1 >= pl {
                         // lines one slice high: every row of tiles a slice of the band touches
                         let units = self.grid_units_now();
                         let unit = f32::from(self.grid_slices().1);
@@ -4142,8 +4282,10 @@ impl FolderView {
             .into_any_element()
     }
 
-    fn render_details(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_details(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let count = self.visible.len();
+        let list_rows_before = std::mem::take(&mut self.list_rows);
+        let mut side_bar = false;
         // every group folded leaves no items but the headers: not an empty folder
         let empty = count == 0 && self.rows.is_empty();
         // Details and Grid get a scrollbar over the list (Columns has one list per column).
@@ -4161,6 +4303,9 @@ impl FolderView {
             }
         } else if self.view_mode == ViewMode::Columns {
             self.render_columns(p, cx)
+        } else if self.column_list(cx) {
+            side_bar = true;
+            self.render_column_list(list_rows_before, window, cx)
         } else if self.view_mode == ViewMode::Grid {
             let avail = self.content_width - px(12.);
             let cols = ((avail / (self.grid_tile_w() + GRID_GAP)).floor() as usize).max(1);
@@ -4317,6 +4462,10 @@ impl FolderView {
                     // so it doesn't sit over the right-aligned Size column
                     .when(list_body && cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
                         d.child(Scrollbar::vertical(&self.scroll).id("list-scrollbar").mode(ScrollbarMode::Scrolling))
+                    })
+                    .when(side_bar && cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
+                        let base = self.scroll.0.borrow().base_handle.clone();
+                        d.child(Scrollbar::horizontal(&base).id("list-hscrollbar").mode(ScrollbarMode::Scrolling))
                     })
                     .children(sideways),
             )
@@ -4768,6 +4917,9 @@ fn static_column(
 }
 
 const GRID_GAP: Pixels = px(4.);
+/// The List filled column by column: room above its rows and left of its first column.
+const LIST_PAD_TOP: f32 = 8.;
+const LIST_PAD_LEFT: f32 = 6.;
 /// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels.
 const GRID_SIZES: [(f32, f32, u32); 5] = [(76., 94., 64), (92., 112., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272)];
 const DEFAULT_GRID_SIZE: u8 = 2;
@@ -4854,7 +5006,7 @@ impl Render for FolderView {
                 };
                 div().size_full().child(rv).into_any_element()
             }
-            _ => self.render_details(&p, cx),
+            _ => self.render_details(&p, window, cx),
         };
         div()
             .id("folder-view")
@@ -4866,12 +5018,12 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.move_cursor(this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.move_cursor(-this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| match this.view_mode {
-                ViewMode::Grid => this.move_cursor(-1, false, cx),
+                ViewMode::Grid => this.move_cursor(-this.side_step(), false, cx),
                 ViewMode::Columns => this.up(cx),
                 ViewMode::Details => {}
             }))
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| match this.view_mode {
-                ViewMode::Grid => this.move_cursor(1, false, cx),
+                ViewMode::Grid => this.move_cursor(this.side_step(), false, cx),
                 ViewMode::Columns => {
                     if let Some(ei) = this.cursor_entry().filter(|&ei| this.entries[ei as usize].is_dir()) {
                         this.open_entry(ei, cx);

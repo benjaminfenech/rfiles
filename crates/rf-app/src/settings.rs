@@ -283,6 +283,9 @@ pub struct Settings {
     pub sidebar_hidden: Vec<String>,
     /// Pinned folders and drives open into their subfolders in the sidebar.
     pub sidebar_tree: bool,
+    /// The List layout fills each column from top to bottom and scrolls sideways, as
+    /// Explorer's List does.
+    pub list_columns_first: bool,
     pub preview_width: f32,
     /// The terminal pane's height (drag its top edge).
     pub terminal_height: f32,
@@ -444,6 +447,7 @@ impl Default for Settings {
             sidebar_width: 232.,
             sidebar_hidden: Vec::new(),
             sidebar_tree: false,
+            list_columns_first: false,
             preview_width: 300.,
             terminal_height: 260.,
             restore_session: true,
