@@ -133,8 +133,12 @@ mod tests {
         }
         let during = calls.load(Ordering::Relaxed);
         assert!(during >= 2, "reported {during} times during a 2 s burst");
-        // and once more after it settles: the last report can come up to max_wait (750 ms)
-        // after the burst, more on a busy machine, so wait for it rather than a fixed time
+        // and once more after it settles. The burst's last changes may have gone out with a
+        // report already (the max_wait flush can land just after the last write), so one more
+        // change after counting makes sure something is left to report.
+        std::fs::write(dir.join("last.txt"), "x").unwrap();
+        // the report can come up to max_wait (750 ms) later, more on a busy machine: wait for
+        // it rather than a fixed time
         let settle = Instant::now();
         while calls.load(Ordering::Relaxed) <= during && settle.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(20));
