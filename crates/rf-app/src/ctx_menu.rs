@@ -356,6 +356,11 @@ impl FolderView {
         v.push(Item::sub(t!("Layout"), icon(L::LayoutGrid), layout_items(me, mode, self.grid_style)));
         v.push(Item::sub(t!("Sort"), icon(L::ArrowUpDown), sort_items(me, sort)));
         v.push(Item::sub(t!("Group by"), icon(L::ListTree), group_items(me, group)));
+        // grouped details: fold or open every group at once
+        if group != crate::folder_view::GroupBy::None && self.view_mode == ViewMode::Details {
+            let label = if self.all_groups_folded() { t!("Expand all groups") } else { t!("Collapse all groups") };
+            v.push(Item::action(label, icon(L::ChevronsDownUp), act(me, |v, _, cx| v.toggle_all_groups(cx))).hint("Ctrl+Shift+G"));
+        }
         v.push(Item::action(t!("Refresh"), icon(L::RotateCw), act(me, |v, _, cx| v.refresh(cx))).hint("Ctrl+R"));
         v.push(Item::Separator);
         let fallback = Rc::new(own_new_items(me));
