@@ -286,6 +286,146 @@ struct Cols {
 #[derive(Clone)]
 struct ColumnResize;
 struct ColumnGhost;
+/// A details column header in the hand, to be put in another place (as Explorer moves a
+/// column by dragging its header). From rustyfiles 1.0.2.
+#[derive(Clone, Copy)]
+struct ColumnMove(ColKey);
+
+/// The details columns after Name that can be put in another order (Name stays first).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ColKey {
+    Tags,
+    Git,
+    Sync,
+    GitMessage,
+    GitAuthor,
+    GitDate,
+    GitHash,
+    Owner,
+    Group,
+    Permissions,
+    Modified,
+    Created,
+    Kind,
+    Size,
+}
+
+impl ColKey {
+    /// The order they always stood in.
+    pub(crate) const DEFAULT: [ColKey; 14] = [
+        ColKey::Tags,
+        ColKey::Git,
+        ColKey::Sync,
+        ColKey::GitMessage,
+        ColKey::GitAuthor,
+        ColKey::GitDate,
+        ColKey::GitHash,
+        ColKey::Owner,
+        ColKey::Group,
+        ColKey::Permissions,
+        ColKey::Modified,
+        ColKey::Created,
+        ColKey::Kind,
+        ColKey::Size,
+    ];
+
+    /// The name the order is saved under.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            ColKey::Tags => "tags",
+            ColKey::Git => "git",
+            ColKey::Sync => "sync",
+            ColKey::GitMessage => "git_message",
+            ColKey::GitAuthor => "git_author",
+            ColKey::GitDate => "git_date",
+            ColKey::GitHash => "git_hash",
+            ColKey::Owner => "owner",
+            ColKey::Group => "group",
+            ColKey::Permissions => "permissions",
+            ColKey::Modified => "modified",
+            ColKey::Created => "created",
+            ColKey::Kind => "type",
+            ColKey::Size => "size",
+        }
+    }
+
+    fn of_name(name: &str) -> Option<ColKey> {
+        ColKey::DEFAULT.into_iter().find(|k| k.name() == name)
+    }
+
+    /// The commit column `i` (message, author, date, hash).
+    fn commit(i: usize) -> ColKey {
+        [ColKey::GitMessage, ColKey::GitAuthor, ColKey::GitDate, ColKey::GitHash][i.min(3)]
+    }
+
+    /// The owner, group or permissions column (`i` 0–2).
+    fn unix(i: usize) -> ColKey {
+        [ColKey::Owner, ColKey::Group, ColKey::Permissions][i.min(2)]
+    }
+}
+
+/// The order the columns stand in: the saved names first (unknown ones and repeats skipped),
+/// then every column they don't name, in its default place.
+pub(crate) fn col_order(saved: &[String]) -> Vec<ColKey> {
+    let mut out: Vec<ColKey> = Vec::with_capacity(ColKey::DEFAULT.len());
+    for k in saved.iter().filter_map(|n| ColKey::of_name(n)) {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    for k in ColKey::DEFAULT {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// The order after column `from` was dropped on column `to`: it takes `to`'s place, and `to`
+/// and those between move one place towards where `from` was.
+pub(crate) fn col_moved(order: &[ColKey], from: ColKey, to: ColKey) -> Vec<ColKey> {
+    let mut v = order.to_vec();
+    let (Some(a), Some(b)) = (v.iter().position(|k| *k == from), v.iter().position(|k| *k == to)) else { return v };
+    let k = v.remove(a);
+    v.insert(b, k);
+    v
+}
+
+/// Cells (or header cells) in the order of `order`; a column without a cell (switched off, or
+/// not shown here) is skipped.
+fn in_col_order(order: &[ColKey], mut cells: Vec<(ColKey, AnyElement)>) -> Vec<AnyElement> {
+    let mut out = Vec::with_capacity(cells.len());
+    for k in order {
+        if let Some(i) = cells.iter().position(|(c, _)| c == k) {
+            out.push(cells.swap_remove(i).1);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod col_order_tests {
+    use super::{ColKey, col_moved, col_order};
+
+    #[test]
+    fn the_saved_order_comes_first_and_the_rest_keep_their_places() {
+        assert_eq!(col_order(&[]), ColKey::DEFAULT.to_vec());
+        let saved: Vec<String> = ["size", "type", "nonsense", "size"].iter().map(|s| s.to_string()).collect();
+        let o = col_order(&saved);
+        assert_eq!(&o[..2], &[ColKey::Size, ColKey::Kind]);
+        assert_eq!(o.len(), ColKey::DEFAULT.len(), "every column once");
+        assert_eq!(o[2], ColKey::Tags, "then the default order");
+    }
+
+    #[test]
+    fn a_dropped_header_takes_the_place_of_the_one_it_was_dropped_on() {
+        let o = [ColKey::Modified, ColKey::Created, ColKey::Kind, ColKey::Size];
+        assert_eq!(col_moved(&o, ColKey::Size, ColKey::Modified), vec![ColKey::Size, ColKey::Modified, ColKey::Created, ColKey::Kind]);
+        assert_eq!(col_moved(&o, ColKey::Modified, ColKey::Size), vec![ColKey::Created, ColKey::Kind, ColKey::Size, ColKey::Modified]);
+        assert_eq!(col_moved(&o, ColKey::Kind, ColKey::Kind), o.to_vec(), "on itself: nothing");
+    }
+}
+
 impl Render for ColumnGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -3239,6 +3379,7 @@ impl FolderView {
         let w = self.col_widths(cx);
         let search = self.is_search();
         // drag handle on a column's left edge: dragging left widens it (the name column gives way)
+        let order = col_order(&cx.global::<crate::settings::Settings>().columns.order);
         let handle = |ix: usize, cx: &mut Context<Self>| {
             div()
                 .id(("col-resize", ix))
@@ -3318,27 +3459,68 @@ impl FolderView {
                 cx.notify();
             }))
             .child(col("h-name", t!("Name"), SortKey::Name, None, false, cx))
-            .children(show_tags.then(|| plain("h-tags", t!("File tag"), w[4]).child(handle(4, cx))))
-            .children(show_git.then(|| plain("h-git", t!("Git status"), w[5]).child(handle(5, cx))))
-            .children(show_sync.then(|| plain("h-sync", t!("Sync status"), w[6]).child(handle(6, cx))))
-            .children(vis.commit[0].then(|| plain("h-gmsg", t!("Last commit message"), w[7]).child(handle(7, cx))))
-            .children(vis.commit[1].then(|| plain("h-gauth", t!("Commit author"), w[8]).child(handle(8, cx))))
-            .children(vis.commit[2].then(|| plain("h-gdate", t!("Commit date"), w[9]).child(handle(9, cx))))
-            .children(vis.commit[3].then(|| plain("h-ghash", t!("Commit hash"), w[10]).child(handle(10, cx))))
-            .children(vis.unix[0].then(|| col("h-owner", t!("Owner"), SortKey::Owner, Some(px(w[11])), false, cx).relative().child(handle(11, cx))))
-            .children(vis.unix[1].then(|| col("h-group", t!("Group"), SortKey::Group, Some(px(w[12])), false, cx).relative().child(handle(12, cx))))
-            .children(vis.unix[2].then(|| col("h-perms", t!("Permissions"), SortKey::Permissions, Some(px(w[13])), false, cx).relative().child(handle(13, cx))))
-            .children(vis.modified.then(|| {
-                col("h-mod", t!("Date modified"), SortKey::Modified, Some(px(w[0])), false, cx).relative().child(handle(0, cx))
-            }))
-            .children(vis.created.then(|| {
-                col("h-created", t!("Date created"), SortKey::Created, Some(px(w[1])), false, cx).relative().child(handle(1, cx))
-            }))
-            .children(vis.kind.then(|| {
-                let c = col("h-type", if search { t!("Location") } else { t!("Type") }, SortKey::Type, Some(self.type_col_w(cx)), false, cx).relative();
-                if search { c } else { c.child(handle(2, cx)) }
-            }))
-            .children(vis.size.then(|| col("h-size", t!("Size"), SortKey::Size, Some(px(w[3])), true, cx).relative().child(handle(3, cx))))
+            .children({
+                // in the order the user dragged them to: a header picked up and dropped on
+                // another takes its place
+                let mut cells: Vec<(ColKey, Stateful<Div>)> = Vec::new();
+                if show_tags {
+                    cells.push((ColKey::Tags, plain("h-tags", t!("File tag"), w[4]).child(handle(4, cx))));
+                }
+                if show_git {
+                    cells.push((ColKey::Git, plain("h-git", t!("Git status"), w[5]).child(handle(5, cx))));
+                }
+                if show_sync {
+                    cells.push((ColKey::Sync, plain("h-sync", t!("Sync status"), w[6]).child(handle(6, cx))));
+                }
+                let commit = [("h-gmsg", t!("Last commit message")), ("h-gauth", t!("Commit author")), ("h-gdate", t!("Commit date")), ("h-ghash", t!("Commit hash"))];
+                for (i, (id, label)) in commit.into_iter().enumerate() {
+                    if vis.commit[i] {
+                        cells.push((ColKey::commit(i), plain(id, label, w[7 + i]).child(handle(7 + i, cx))));
+                    }
+                }
+                let unix = [("h-owner", t!("Owner"), SortKey::Owner), ("h-group", t!("Group"), SortKey::Group), ("h-perms", t!("Permissions"), SortKey::Permissions)];
+                for (i, (id, label, key)) in unix.into_iter().enumerate() {
+                    if vis.unix[i] {
+                        cells.push((ColKey::unix(i), col(id, label, key, Some(px(w[11 + i])), false, cx).relative().child(handle(11 + i, cx))));
+                    }
+                }
+                if vis.modified {
+                    cells.push((ColKey::Modified, col("h-mod", t!("Date modified"), SortKey::Modified, Some(px(w[0])), false, cx).relative().child(handle(0, cx))));
+                }
+                if vis.created {
+                    cells.push((ColKey::Created, col("h-created", t!("Date created"), SortKey::Created, Some(px(w[1])), false, cx).relative().child(handle(1, cx))));
+                }
+                if vis.kind {
+                    let c = col("h-type", if search { t!("Location") } else { t!("Type") }, SortKey::Type, Some(self.type_col_w(cx)), false, cx).relative();
+                    cells.push((ColKey::Kind, if search { c } else { c.child(handle(2, cx)) }));
+                }
+                if vis.size {
+                    cells.push((ColKey::Size, col("h-size", t!("Size"), SortKey::Size, Some(px(w[3])), true, cx).relative().child(handle(3, cx))));
+                }
+                let (drop_bg, drop_line) = (p.hover, p.accent);
+                let cells: Vec<(ColKey, AnyElement)> = cells
+                    .into_iter()
+                    .map(|(k, c)| {
+                        let c = c
+                            .on_drag(ColumnMove(k), |_, _, _, cx| cx.new(|_| ColumnGhost))
+                            .drag_over::<ColumnMove>(move |s, _, _, _| s.bg(drop_bg).border_l_2().border_color(drop_line))
+                            .on_drop(cx.listener(move |this, m: &ColumnMove, _, cx| this.move_column(m.0, k, cx)));
+                        (k, c.into_any_element())
+                    })
+                    .collect();
+                in_col_order(&order, cells)
+            })
+    }
+
+    /// A column header dropped on another: it takes that one's place, and the order is saved.
+    fn move_column(&mut self, from: ColKey, to: ColKey, cx: &mut Context<Self>) {
+        if from == to {
+            return;
+        }
+        let order = col_moved(&col_order(&cx.global::<crate::settings::Settings>().columns.order), from, to);
+        let names: Vec<String> = order.iter().map(|k| k.name().to_string()).collect();
+        crate::settings::update(cx, |s| s.columns.order = names);
+        cx.notify();
     }
 
     /// Writes dragged column widths to Settings once the drag pauses (a save per move would
@@ -3379,6 +3561,7 @@ impl FolderView {
         let measurable = !self.location().path().is_some_and(crate::archive_view::is_browsable_path);
         let folder_sizes = prefs.calculate_folder_sizes;
         let on_disk = prefs.folder_size_on_disk;
+        let order = col_order(&prefs.columns.order);
         let vis = self.visible_cols(cx);
         let show_date = vis.modified;
         let show_created = vis.created;
@@ -3716,35 +3899,42 @@ impl FolderView {
                         .child(div().flex_1())
                         .children(cloud_badge),
                 )
-                .children(tag_cell)
-                .children(git_cell)
-                .children(sync_cell)
-                .children(commit_cells)
-                .children(unix_cells)
-                .children(show_date.then(|| {
-                    div()
-                        .w(px(cw[0]))
-                        .flex_shrink_0()
-                        .px_2()
-                        .text_color(p.text_secondary)
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(format::datetime(e.modified_ms))
-                }))
-                .children(show_created.then(|| {
-                    div()
-                        .w(px(cw[1]))
-                        .flex_shrink_0()
-                        .px_2()
-                        .text_color(p.text_secondary)
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(format::datetime(e.created_ms))
-                }))
-                .when(show_type, |row| row.child(
-                    div()
+                // the columns after Name, in the order their headers were dragged to
+                .children({
+                    let mut cells: Vec<(ColKey, AnyElement)> = Vec::new();
+                    cells.extend(tag_cell.map(|c| (ColKey::Tags, c.into_any_element())));
+                    cells.extend(git_cell.map(|c| (ColKey::Git, c.into_any_element())));
+                    cells.extend(sync_cell.map(|c| (ColKey::Sync, c.into_any_element())));
+                    cells.extend((0..4).filter(|&i| vis.commit[i]).map(ColKey::commit).zip(commit_cells));
+                    cells.extend((0..3).filter(|&i| vis.unix[i]).map(ColKey::unix).zip(unix_cells));
+                    if show_date {
+                        cells.push((ColKey::Modified, {
+                            div()
+                                .w(px(cw[0]))
+                                .flex_shrink_0()
+                                .px_2()
+                                .text_color(p.text_secondary)
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(format::datetime(e.modified_ms))
+                        }.into_any_element()));
+                    }
+                    if show_created {
+                        cells.push((ColKey::Created, {
+                            div()
+                                .w(px(cw[1]))
+                                .flex_shrink_0()
+                                .px_2()
+                                .text_color(p.text_secondary)
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(format::datetime(e.created_ms))
+                        }.into_any_element()));
+                    }
+                    if show_type {
+                        cells.push((ColKey::Kind, div()
                         .w(type_w)
                         .flex_shrink_0()
                         .px_2()
@@ -3756,37 +3946,39 @@ impl FolderView {
                             self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
                         } else {
                             icons::type_label(e)
-                        }),
-                ))
-                .when(show_size, |row| {
-                    let cell = div().w(px(cw[3])).flex_shrink_0().px_2().flex().justify_end().whitespace_nowrap().overflow_hidden();
-                    let cell = match calc_link {
-                        // "Boyutu hesapla": measures just this folder (doesn't select the row)
-                        Some(dir) => cell.child(
-                            div()
-                                .id(("calc-size", vi))
-                                .text_xs()
-                                .text_color(p.text_tertiary)
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(p.accent).underline())
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(t!("Calculate size"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        this.folder_size(dir.clone(), cx);
-                                        cx.notify();
-                                    }),
-                                ),
-                        ),
-                        None => {
-                            let text = if !e.is_dir() { format::size(e.size) } else { dir_size.clone().unwrap_or_default() };
-                            cell.text_color(p.text_secondary).child(text)
-                        }
-                    };
-                    row.child(cell)
+                        }).into_any_element()));
+                    }
+                    if show_size {
+                        let cell = div().w(px(cw[3])).flex_shrink_0().px_2().flex().justify_end().whitespace_nowrap().overflow_hidden();
+                        let cell = match calc_link {
+                            // "Boyutu hesapla": measures just this folder (doesn't select the row)
+                            Some(dir) => cell.child(
+                                div()
+                                    .id(("calc-size", vi))
+                                    .text_xs()
+                                    .text_color(p.text_tertiary)
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(p.accent).underline())
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(t!("Calculate size"))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            this.folder_size(dir.clone(), cx);
+                                            cx.notify();
+                                        }),
+                                    ),
+                            ),
+                            None => {
+                                let text = if !e.is_dir() { format::size(e.size) } else { dir_size.clone().unwrap_or_default() };
+                                cell.text_color(p.text_secondary).child(text)
+                            }
+                        };
+                        cells.push((ColKey::Size, cell.into_any_element()));
+                    }
+                    in_col_order(&order, cells)
                 })
                 // Settings → "Select files and folders on hover"
                 .when(hover_select, |row| {
