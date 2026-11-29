@@ -332,6 +332,8 @@ pub struct Settings {
     pub dual_pane_new_tabs: bool,
     /// Dual pane side by side (true) or stacked (false).
     pub dual_pane_vertical: bool,
+    /// The first pane's share of a split tab (drag the divider; a double click halves it).
+    pub dual_pane_split: f32,
     pub menu: MenuPrefs,
     pub smooth_scroll: bool,
 
@@ -464,6 +466,7 @@ impl Default for Settings {
             focus_new_tab: false,
             dual_pane_new_tabs: false,
             dual_pane_vertical: true,
+            dual_pane_split: 0.5,
             menu: MenuPrefs::default(),
             smooth_scroll: true,
             show_scrollbar: true,
