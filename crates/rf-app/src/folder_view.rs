@@ -142,8 +142,56 @@ fn calendar_key(g: GroupBy, ms: i64) -> (u32, String) {
     }
 }
 
+/// One line of the GROUPED Grid. The list draws lines of one height, so the grouped Grid is
+/// made of slices one group header high: a header is one slice, a row of tiles spans
+/// `grid_slices().0` of them, each slice showing its part of the row. From rustyfiles 0.9.4.
+#[derive(Clone, Debug, PartialEq)]
+enum GridUnit {
+    Header(SharedString, usize),
+    /// Part `part` of the row of tiles `start..start + len` (visible indices).
+    Tiles { start: usize, len: usize, part: usize },
+}
+
+/// The grouped Grid's lines from the grouped rows: each group's items in rows of `cols` tiles
+/// of `slices` slices each. Also, for every visible index, the line its row of tiles starts at.
+fn grid_units(rows: &[Row], cols: usize, slices: usize) -> (Vec<GridUnit>, Vec<usize>) {
+    let (cols, slices) = (cols.max(1), slices.max(1));
+    let (mut units, mut first_of_vi) = (Vec::new(), Vec::new());
+    let flush = |units: &mut Vec<GridUnit>, first_of_vi: &mut Vec<usize>, start: usize, end: usize| {
+        let mut s = start;
+        while s < end {
+            let len = cols.min(end - s);
+            let first = units.len();
+            first_of_vi.extend(std::iter::repeat_n(first, len));
+            units.extend((0..slices).map(|part| GridUnit::Tiles { start: s, len, part }));
+            s += len;
+        }
+    };
+    let mut run: Option<(usize, usize)> = None;
+    for r in rows {
+        match r {
+            Row::Header(label, n) => {
+                if let Some((a, b)) = run.take() {
+                    flush(&mut units, &mut first_of_vi, a, b);
+                }
+                units.push(GridUnit::Header(label.clone(), *n));
+            }
+            Row::Item(vi) => {
+                run = Some(match run {
+                    Some((a, _)) => (a, vi + 1),
+                    None => (*vi, vi + 1),
+                });
+            }
+        }
+    }
+    if let Some((a, b)) = run {
+        flush(&mut units, &mut first_of_vi, a, b);
+    }
+    (units, first_of_vi)
+}
+
 /// A line of the details list when grouping is on.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 enum Row {
     Header(SharedString, usize),
     Item(usize),
@@ -366,6 +414,10 @@ pub struct FolderView {
     row_size: u8,
     /// Column resize in progress: (column, mouse x at start, width at start), live widths.
     col_drag: Option<(usize, f32, f32)>,
+    /// The grouped Grid's lines and, per visible index, the line its row of tiles starts at;
+    /// with what they were made for (rows, visible items, columns, slices per row).
+    grid_units: std::rc::Rc<(Vec<GridUnit>, Vec<usize>)>,
+    grid_units_for: (usize, usize, usize, usize),
     col_live: Option<[f32; 14]>,
     col_save_gen: u64,
     pub(crate) grid_style: GridStyle,
@@ -525,6 +577,8 @@ impl FolderView {
             grid_size: DEFAULT_GRID_SIZE,
             row_size: DEFAULT_ROW_SIZE,
             col_drag: None,
+            grid_units: Default::default(),
+            grid_units_for: (0, 0, 0, 0),
             col_live: None,
             col_save_gen: 0,
             grid_style: GridStyle::Tiles,
@@ -1769,7 +1823,7 @@ impl FolderView {
         self.row_of_vi = view.row_of_vi;
         self.visible = view.visible;
         // folded groups: their header stays, their items are not in the list
-        if !self.collapsed.is_empty() && !self.rows.is_empty() && self.view_mode == ViewMode::Details {
+        if !self.collapsed.is_empty() && !self.rows.is_empty() && matches!(self.view_mode, ViewMode::Details | ViewMode::Grid) {
             let (mut rows, mut row_of_vi, mut visible) = (Vec::with_capacity(self.rows.len()), Vec::new(), Vec::new());
             let mut hide = false;
             for r in std::mem::take(&mut self.rows) {
@@ -1988,6 +2042,64 @@ impl FolderView {
         self.view_mode == ViewMode::Details && !self.rows.is_empty()
     }
 
+    /// The Grid with group headers (`GridUnit`).
+    fn grid_grouped(&self) -> bool {
+        self.view_mode == ViewMode::Grid && !self.rows.is_empty()
+    }
+
+    /// Slices per row of tiles in the grouped Grid, and a slice's height (a group header's).
+    fn grid_slices(&self) -> (usize, Pixels) {
+        let rh = f32::from(self.grid_row_h());
+        let m = (rh / 30.).round().max(2.) as usize;
+        (m, px(rh / m as f32))
+    }
+
+    /// The grouped Grid's lines, made again when what they come from changed.
+    fn grid_units_now(&mut self) -> std::rc::Rc<(Vec<GridUnit>, Vec<usize>)> {
+        let key = (self.rows.len(), self.visible.len(), self.grid_cols.max(1), self.grid_slices().0);
+        if key != self.grid_units_for || self.grid_units.0.is_empty() {
+            self.grid_units = std::rc::Rc::new(grid_units(&self.rows, key.2, key.3));
+            self.grid_units_for = key;
+        }
+        self.grid_units.clone()
+    }
+
+    /// The list line to scroll to for visible index `vi`: in the grouped Grid the first or the
+    /// last slice of its row of tiles, whichever brings the whole row into view.
+    fn grid_line_of(&mut self, vi: usize) -> usize {
+        if !self.grid_grouped() {
+            return vi / self.grid_cols.max(1);
+        }
+        let units = self.grid_units_now();
+        let first = units.1.get(vi).copied().unwrap_or(0);
+        let (m, unit) = self.grid_slices();
+        let top = (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / f32::from(unit)).max(0.) as usize;
+        if first < top { first } else { first + m - 1 }
+    }
+
+    /// Up or down one row of tiles in the grouped Grid: the same column of the next (previous)
+    /// row, across a group header, or that row's last tile when it is shorter.
+    fn grid_vertical(&mut self, vi: usize, down: bool) -> usize {
+        let units = self.grid_units_now();
+        let m = self.grid_slices().0;
+        let Some(&first) = units.1.get(vi) else { return vi };
+        let GridUnit::Tiles { start, .. } = units.0[first] else { return vi };
+        let col = vi - start;
+        let mut u = first as isize;
+        loop {
+            u += if down { m as isize } else { -1 };
+            match usize::try_from(u).ok().and_then(|u| units.0.get(u)) {
+                None => return vi,
+                Some(GridUnit::Header(..)) => {
+                    if down {
+                        u -= m as isize - 1;
+                    }
+                }
+                Some(GridUnit::Tiles { start, len, .. }) => return start + col.min(len - 1),
+            }
+        }
+    }
+
     /// Details-list row for a visible index (accounts for group headers).
     fn list_row(&self, vi: usize) -> usize {
         if self.grouped() { self.row_of_vi.get(vi).copied().unwrap_or(vi) } else { vi }
@@ -2053,6 +2165,9 @@ impl FolderView {
                     last
                 }
             }
+            // (in the grouped Grid a step of a row's width is a step to the row below or above,
+            // across group headers)
+            Some(c) if self.grid_grouped() && self.grid_cols > 1 && delta.unsigned_abs() == self.grid_cols => self.grid_vertical(c, delta > 0) as isize,
             Some(c) => (c as isize + delta).clamp(0, last),
         } as usize;
         if extend {
@@ -2062,7 +2177,7 @@ impl FolderView {
         } else {
             self.select_only(next);
         }
-        let row = if self.view_mode == ViewMode::Grid { next / self.grid_cols.max(1) } else { self.list_row(next) };
+        let row = if self.view_mode == ViewMode::Grid { self.grid_line_of(next) } else { self.list_row(next) };
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         cx.notify();
     }
@@ -2139,8 +2254,8 @@ impl FolderView {
         if self.view_mode != m || self.grid_style != style {
             self.view_mode = m;
             self.grid_style = style;
-            // (folding is the details list's: every item is back in the other views)
-            if !self.collapsed.is_empty() {
+            // (folding is the details list's and the grid's: every item is back in Columns)
+            if !self.collapsed.is_empty() && m == ViewMode::Columns {
                 self.collapsed.clear();
                 self.rebuild_visible();
             }
@@ -2164,10 +2279,45 @@ impl FolderView {
         let drop_bg = p.selection;
         let drop_border = p.accent;
         let mut out = Vec::with_capacity(range.len());
+        let units = self.grid_grouped().then(|| self.grid_units_now());
+        let (_, slice_h) = self.grid_slices();
         for row in range {
+            // (start, how many, the slice of the row) in the grouped Grid; a whole row otherwise
+            let (start, len, part) = match units.as_ref().map(|u| u.0.get(row).cloned()) {
+                None => (row * cols, cols, None),
+                Some(Some(GridUnit::Tiles { start, len, part })) => (start, len, Some(part)),
+                Some(Some(GridUnit::Header(label, n))) => {
+                    let folded = self.collapsed.contains(label.as_ref());
+                    let key = label.to_string();
+                    out.push(
+                        h_flex()
+                            .id(("ggrp", row))
+                            .w_full()
+                            .h(slice_h)
+                            .px_2()
+                            .gap_2()
+                            .items_end()
+                            .pb_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_secondary)
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(p.text))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_group(&key, cx)))
+                            .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)))
+                            .child(crate::i18n::td(&label))
+                            .child(div().text_color(p.text_tertiary).child(format!("{n}")))
+                            .child(div().flex_1().mb(px(6.)).h(px(1.)).bg(p.divider))
+                            .into_any_element(),
+                    );
+                    continue;
+                }
+                Some(None) => break,
+            };
             let mut r = h_flex().w_full().h(self.grid_row_h()).gap(GRID_GAP).items_start();
-            for c in 0..cols {
-                let vi = row * cols + c;
+            for c in 0..len {
+                let vi = start + c;
                 let Some(&ei) = self.visible.get(vi) else { break };
                 let e = &self.entries[ei as usize];
                 let selected = self.selected.contains(&ei);
@@ -2320,7 +2470,20 @@ impl FolderView {
                 let cell = self.draggable(cell, ei, cx);
                 r = r.child(cell);
             }
-            out.push(r.into_any_element());
+            match part {
+                None => out.push(r.into_any_element()),
+                // one slice of the row: the row drawn whole, moved up by the slices above this
+                // one and cut to this slice
+                Some(part) => out.push(
+                    div()
+                        .id(("gslice", row))
+                        .w_full()
+                        .h(slice_h)
+                        .overflow_hidden()
+                        .child(div().relative().top(-(slice_h * part as f32)).w_full().child(r))
+                        .into_any_element(),
+                ),
+            }
         }
         out
     }
@@ -2464,7 +2627,24 @@ impl FolderView {
                     let cw = f32::from(self.grid_tile_w() + GRID_GAP);
                     let rh = f32::from(self.grid_row_h());
                     let cols = self.grid_cols.max(1);
-                    if y1 >= pt && x1 >= pl {
+                    if self.grid_grouped() && y1 >= pt && x1 >= pl {
+                        // lines one slice high: every row of tiles a slice of the band touches
+                        let units = self.grid_units_now();
+                        let unit = f32::from(self.grid_slices().1);
+                        let u0 = ((y0 - pt).max(0.0) / unit) as usize;
+                        let u1 = (((y1 - pt) / unit) as usize).min(units.0.len().saturating_sub(1));
+                        let c0 = ((x0 - pl).max(0.0) / cw) as usize;
+                        let c1 = (((x1 - pl) / cw) as usize).min(cols - 1);
+                        for u in u0..=u1 {
+                            if let Some(GridUnit::Tiles { start, len, .. }) = units.0.get(u) {
+                                for c in c0..=c1.min(len - 1) {
+                                    if let Some(&ei) = self.visible.get(start + c) {
+                                        sel.insert(ei);
+                                    }
+                                }
+                            }
+                        }
+                    } else if y1 >= pt && x1 >= pl {
                         let r0 = ((y0 - pt).max(0.0) / rh) as usize;
                         let r1 = ((y1 - pt) / rh) as usize;
                         let c0 = ((x0 - pl).max(0.0) / cw) as usize;
@@ -2575,7 +2755,7 @@ impl FolderView {
             let name = rf_core::entry::fold_case(self.entries[self.visible[vi] as usize].shown());
             if name.starts_with(&needle) {
                 self.select_only(vi);
-                let row = if self.view_mode == ViewMode::Grid { vi / self.grid_cols.max(1) } else { self.list_row(vi) };
+                let row = if self.view_mode == ViewMode::Grid { self.grid_line_of(vi) } else { self.list_row(vi) };
                 self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
                 cx.notify();
                 cx.stop_propagation();
@@ -3680,7 +3860,7 @@ impl FolderView {
             let avail = self.content_width - px(12.);
             let cols = ((avail / (self.grid_tile_w() + GRID_GAP)).floor() as usize).max(1);
             self.grid_cols = cols;
-            let rows = count.div_ceil(cols);
+            let rows = if self.grid_grouped() { self.grid_units_now().0.len() } else { count.div_ceil(cols) };
             list_body = true;
             uniform_list("grid", rows, cx.processor(|this, range, window, cx| this.render_grid_rows(range, window, cx)))
                 .track_scroll(&self.scroll)
@@ -4539,5 +4719,54 @@ mod pattern_tests {
         assert!(!matches_patterns(&spec, "notes.txt"));
         assert!(matches_patterns(&pattern_spec("report-??.pdf"), "report-07.pdf"));
         assert!(!matches_patterns(&pattern_spec("report-??.pdf"), "report-7.pdf"));
+    }
+}
+
+#[cfg(test)]
+mod grid_units_tests {
+    use super::{GridUnit, Row, grid_units};
+
+    fn rows(groups: &[(&str, usize)]) -> Vec<Row> {
+        let mut out = Vec::new();
+        let mut vi = 0;
+        for (label, n) in groups {
+            out.push(Row::Header((*label).to_string().into(), *n));
+            for _ in 0..*n {
+                out.push(Row::Item(vi));
+                vi += 1;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn each_group_starts_a_row_and_a_row_spans_its_slices() {
+        // 5 items then 2, three tiles a row, two slices a row
+        let (units, first) = grid_units(&rows(&[("Today", 5), ("Earlier", 2)]), 3, 2);
+        let tiles = |start, len, part| GridUnit::Tiles { start, len, part };
+        assert_eq!(
+            units,
+            vec![
+                GridUnit::Header("Today".into(), 5),
+                tiles(0, 3, 0),
+                tiles(0, 3, 1),
+                tiles(3, 2, 0),
+                tiles(3, 2, 1),
+                GridUnit::Header("Earlier".into(), 2),
+                tiles(5, 2, 0),
+                tiles(5, 2, 1),
+            ]
+        );
+        assert_eq!(first, [1, 1, 1, 3, 3, 6, 6], "each item's row starts at its first slice");
+    }
+
+    #[test]
+    fn a_folded_group_keeps_its_header_alone() {
+        let mut r = rows(&[("A", 2)]);
+        r.push(Row::Header("Folded".to_string().into(), 4));
+        let (units, first) = grid_units(&r, 4, 3);
+        assert_eq!(units.len(), 1 + 3 + 1);
+        assert_eq!(units[4], GridUnit::Header("Folded".into(), 4));
+        assert_eq!(first, [1, 1]);
     }
 }
