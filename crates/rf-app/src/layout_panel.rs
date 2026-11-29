@@ -139,6 +139,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
     // the List as Explorer's: each column filled from the top, scrolled sideways (only while
     // the List is shown)
     let columns_first = s.list_columns_first;
+    let expand = s.expand_folders;
     let list_shown = mode == ViewMode::Grid && style == GridStyle::List;
     let (d, sh) = (dual.get(), shelf.get());
     let dual2 = dual.clone();
@@ -158,6 +159,15 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                 t!("Fill the List column by column"),
                 crate::settings_view::switch("lt-colfirst", p, columns_first, move |window, cx| {
                     crate::settings::update(cx, |s| s.list_columns_first = !columns_first);
+                    window.refresh();
+                }),
+            ))
+        })
+        .when(mode == ViewMode::Details, |d| {
+            d.child(row(
+                t!("Expandable folders"),
+                crate::settings_view::switch("lt-expand", p, expand, move |window, cx| {
+                    crate::settings::update(cx, |s| s.expand_folders = !expand);
                     window.refresh();
                 }),
             ))

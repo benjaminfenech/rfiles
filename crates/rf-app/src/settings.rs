@@ -286,6 +286,9 @@ pub struct Settings {
     /// The List layout fills each column from top to bottom and scrolls sideways, as
     /// Explorer's List does.
     pub list_columns_first: bool,
+    /// Details: an arrow before each folder opens it in place, under its row (Dolphin's
+    /// expandable folders).
+    pub expand_folders: bool,
     pub preview_width: f32,
     /// The terminal pane's height (drag its top edge).
     pub terminal_height: f32,
@@ -448,6 +451,7 @@ impl Default for Settings {
             sidebar_hidden: Vec::new(),
             sidebar_tree: false,
             list_columns_first: false,
+            expand_folders: true,
             preview_width: 300.,
             terminal_height: 260.,
             restore_session: true,
