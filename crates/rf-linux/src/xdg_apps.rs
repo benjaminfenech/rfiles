@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::xdg_icons::{data_dirs, mime_for_ext};
 
@@ -188,12 +188,28 @@ fn mimeapps_files() -> Vec<PathBuf> {
     out
 }
 
-fn assoc() -> &'static Assoc {
-    static A: OnceLock<Assoc> = OnceLock::new();
-    A.get_or_init(|| {
+/// The associations, read again whenever a mimeapps.list file changes (a default set in
+/// rfiles, the desktop's settings or another app shows at once, not after a restart).
+fn assoc() -> Arc<Assoc> {
+    static A: Mutex<Option<(Vec<Option<std::time::SystemTime>>, Arc<Assoc>)>> = Mutex::new(None);
+    let files = mimeapps_files();
+    let stamps: Vec<_> = files.iter().map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).collect();
+    let mut cached = A.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((s, a)) = cached.as_ref()
+        && *s == stamps
+    {
+        return a.clone();
+    }
+    let a = Arc::new(read_assoc(&files));
+    *cached = Some((stamps, a.clone()));
+    a
+}
+
+fn read_assoc(files: &[PathBuf]) -> Assoc {
+    {
         let mut a = Assoc::default();
-        for f in mimeapps_files() {
-            let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        for f in files {
+            let Ok(text) = std::fs::read_to_string(f) else { continue };
             let mut group = String::new();
             for line in text.lines().map(str::trim) {
                 if let Some(g) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
@@ -211,7 +227,7 @@ fn assoc() -> &'static Assoc {
             }
         }
         a
-    })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

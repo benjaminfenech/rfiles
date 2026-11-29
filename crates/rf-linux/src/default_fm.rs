@@ -250,6 +250,37 @@ pub fn disable(classes_root: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Makes `id` (a desktop entry, `org.kde.haruna.desktop`) the default app for `mime` for this
+/// user, system-wide: in `$XDG_CONFIG_HOME/mimeapps.list`, which xdg-open, KDE, GNOME and other
+/// apps read, and in a desktop-specific `<desktop>-mimeapps.list` that already decides the
+/// type (it would win). The app also goes first in the type's added associations.
+pub fn set_default_app(mime: &str, id: &str) -> anyhow::Result<()> {
+    let pl = places(CLASSES).ok_or_else(|| anyhow::anyhow!("no config folder"))?;
+    set_default_app_in(&pl, mime, id)
+}
+
+fn set_default_app_in(pl: &Places, mime: &str, id: &str) -> anyhow::Result<()> {
+    let files = pl.mimeapps();
+    let generic = files.last().cloned();
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap_or_default();
+        if Some(&f) != generic.as_ref() && default_in(&text, mime).is_none() {
+            continue;
+        }
+        let mut gs = groups(&text);
+        set(&mut gs, "Default Applications", mime, Some(&format!("{id};")));
+        let added = get(&gs, "Added Associations", mime).unwrap_or_default();
+        let others = added.split(';').map(str::trim).filter(|s| !s.is_empty() && *s != id);
+        let list: Vec<&str> = std::iter::once(id).chain(others).collect();
+        set(&mut gs, "Added Associations", mime, Some(&format!("{};", list.join(";"))));
+        let new = write_groups(&gs);
+        if new != text {
+            write(&f, &new)?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether folders open in rfiles: the first of the user's mimeapps.list files that names a
 /// folder app names ours.
 pub fn is_enabled(classes_root: &str) -> bool {
@@ -395,6 +426,30 @@ mod tests {
     use super::*;
 
     const DOLPHIN: &str = "[Added Associations]\nvideo/mp4=mpv.desktop;\n\n[Default Applications]\ninode/directory=org.kde.dolphin.desktop;\ntext/plain=org.gnome.TextEditor.desktop;\n";
+
+    #[test]
+    fn default_app_for_a_type() {
+        let base = std::env::temp_dir().join(format!("rf-defapp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let pl = places(base.to_str().unwrap()).unwrap();
+        let list = pl.config.join("mimeapps.list");
+        std::fs::create_dir_all(&pl.config).unwrap();
+        std::fs::write(&list, DOLPHIN).unwrap();
+        set_default_app_in(&pl, "video/mp4", "org.kde.haruna.desktop").unwrap();
+        let text = std::fs::read_to_string(&list).unwrap();
+        assert_eq!(default_in(&text, "video/mp4").as_deref(), Some("org.kde.haruna.desktop"), "{text}");
+        assert!(text.contains("video/mp4=org.kde.haruna.desktop;mpv.desktop;"), "added first: {text}");
+        assert_eq!(default_in(&text, FOLDER).as_deref(), Some("org.kde.dolphin.desktop"), "others untouched");
+        // again: nothing doubles up
+        set_default_app_in(&pl, "video/mp4", "org.kde.haruna.desktop").unwrap();
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), text);
+        // back to mpv
+        set_default_app_in(&pl, "video/mp4", "mpv.desktop").unwrap();
+        let back = std::fs::read_to_string(&list).unwrap();
+        assert_eq!(default_in(&back, "video/mp4").as_deref(), Some("mpv.desktop"));
+        assert!(back.contains("video/mp4=mpv.desktop;org.kde.haruna.desktop;"), "{back}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn mimeapps_default_round_trip() {
