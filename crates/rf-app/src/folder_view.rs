@@ -298,10 +298,16 @@ struct Cols {
 #[derive(Clone)]
 struct ColumnResize;
 struct ColumnGhost;
+/// The details list's sideways scrollbar thumb in the hand.
+struct SidewaysDrag;
 /// A details column header in the hand, to be put in another place (as Explorer moves a
 /// column by dragging its header). From rustyfiles 1.0.2.
 #[derive(Clone, Copy)]
 struct ColumnMove(ColKey);
+
+/// The Name column's least width: with the other columns too wide for the pane, it keeps
+/// this much and they scroll sideways beside it.
+const NAME_MIN: f32 = 180.;
 
 /// The details columns after Name that can be put in another order (Name stays first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -573,6 +579,14 @@ pub struct FolderView {
     /// Rows per column of the List filled column by column, as drawn last; 0 when the folder
     /// isn't shown so.
     list_rows: usize,
+    /// How far the details columns after Name are scrolled sideways, px: columns that don't
+    /// fit the pane are scrolled to, with the Name column standing still. Kept within
+    /// `sideways_most` where it's used.
+    h_off: f32,
+    /// The sideways bar: its track's left edge and width (measured where it's drawn) and where
+    /// in the thumb the pointer took it.
+    hbar_track: std::rc::Rc<std::cell::Cell<(f32, f32)>>,
+    hbar_grab: std::rc::Rc<std::cell::Cell<f32>>,
     col_live: Option<[f32; 14]>,
     col_save_gen: u64,
     pub(crate) grid_style: GridStyle,
@@ -735,6 +749,9 @@ impl FolderView {
             grid_units: Default::default(),
             grid_units_for: (0, 0, 0, 0),
             list_rows: 0,
+            h_off: 0.,
+            hbar_track: std::rc::Rc::new(std::cell::Cell::new((0., 0.))),
+            hbar_grab: std::rc::Rc::new(std::cell::Cell::new(0.)),
             col_live: None,
             col_save_gen: 0,
             grid_style: GridStyle::Tiles,
@@ -3460,15 +3477,9 @@ impl FolderView {
             }
         };
         let w = self.col_widths(cx);
-        let mut free = f32::from(self.content_width) - 180. - 24.;
-        let mut take = |want: bool, width: f32| -> bool {
-            if want && width <= free {
-                free -= width;
-                true
-            } else {
-                false
-            }
-        };
+        // every column that's on and makes sense here is shown: what doesn't fit the pane is
+        // scrolled to sideways, with the Name column standing still (they used to be left out)
+        let take = |want: bool, _width: f32| -> bool { want };
         let size = take(c.size, w[3]);
         let modified = take(c.modified, w[0]);
         let kind = take(c.kind, f32::from(self.type_col_w(cx)));
@@ -3489,8 +3500,8 @@ impl FolderView {
         Cols { modified, created, kind, size, tags, git, sync, commit: [message, author, date, hash], unix: [owner, group, perms] }
     }
 
-    /// Width the visible Details columns leave unused (what [`Self::visible_cols`] still had free).
-    fn spare_width(&self, cx: &App) -> f32 {
+    /// Width the shown details columns after Name take together.
+    fn used_width(&self, cx: &App) -> f32 {
         let vis = self.visible_cols(cx);
         let w = self.col_widths(cx);
         let mut used = 0.;
@@ -3512,7 +3523,107 @@ impl FolderView {
                 used += w[11 + i];
             }
         }
-        (f32::from(self.content_width) - 180. - 24. - used).max(0.)
+        used
+    }
+
+    /// The details columns after Name, sideways: how wide they are together, and how much of
+    /// that the pane shows beside the Name column (which keeps 180 px). More than it shows is
+    /// scrolled to (`h_off`).
+    fn sideways_room(&self, cx: &App) -> (f32, f32) {
+        let used = self.used_width(cx);
+        let avail = f32::from(self.content_width) - 20.;
+        (used, (avail - NAME_MIN).max(0.).min(used))
+    }
+
+    /// How far the columns after Name can be scrolled sideways (0: they all fit).
+    fn sideways_most(&self, cx: &App) -> f32 {
+        let (used, shown) = self.sideways_room(cx);
+        (used - shown).max(0.)
+    }
+
+    /// Scrolls the columns after Name sideways to `x` (a wheel, the bar).
+    fn scroll_sideways_to(&mut self, x: f32, cx: &mut Context<Self>) {
+        let x = x.clamp(0., self.sideways_most(cx)).round();
+        if (x - self.h_off).abs() >= 0.5 {
+            self.h_off = x;
+            cx.notify();
+        }
+    }
+
+    /// The details list's sideways scrollbar, under the columns after Name, while they don't
+    /// all fit. Its thumb is dragged; a click on the track puts the thumb's middle there.
+    fn sideways_bar(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::sidebar_tree::{BAR_H, bar_thumb};
+        let (used, shown) = self.sideways_room(cx);
+        let most = (used - shown).max(0.);
+        if most < 1. {
+            return None;
+        }
+        let (start, share) = bar_thumb(self.h_off.clamp(0., most), most, shown);
+        let (track, grab) = (self.hbar_track.clone(), self.hbar_grab.clone());
+        let probe = canvas(
+            {
+                let track = track.clone();
+                move |b, _, _| track.set((f32::from(b.origin.x), f32::from(b.size.width)))
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+        let (thumb, thumb_hover) = (p.text_tertiary.opacity(0.55), p.text_secondary.opacity(0.8));
+        let thumb_el = div()
+            .id("list-sideways-thumb")
+            .group("list-sideways-thumb")
+            .absolute()
+            .top_0()
+            .h_full()
+            .left(relative(start))
+            .w(relative(share))
+            .flex()
+            .items_center()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_drag(SidewaysDrag, move |_, at: gpui_kit::Point<Pixels>, _, cx| {
+                grab.set(f32::from(at.x));
+                cx.new(|_| ColumnGhost)
+            })
+            .child(div().w_full().h(px(4.)).rounded_full().bg(thumb).group_hover("list-sideways-thumb", move |s| s.h(px(6.)).bg(thumb_hover)));
+        Some(
+            div()
+                .id("list-sideways-bar")
+                .absolute()
+                .left(px(10. + NAME_MIN))
+                .right(px(10.))
+                .bottom_0()
+                .h(px(BAR_H))
+                .occlude()
+                .child(probe)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let (left, wide) = track.get();
+                        if wide > 1. {
+                            let at = f32::from(ev.position.x) - left - wide * share / 2.;
+                            this.slide_sideways_bar(at, wide, cx);
+                        }
+                    }),
+                )
+                .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<SidewaysDrag>, _, cx| {
+                    let (left, wide) = (f32::from(ev.bounds.origin.x), f32::from(ev.bounds.size.width));
+                    let at = f32::from(ev.event.position.x) - left - this.hbar_grab.get();
+                    this.slide_sideways_bar(at, wide, cx);
+                }))
+                .child(thumb_el)
+                .into_any_element(),
+        )
+    }
+
+    /// The bar's thumb was put `left` pixels into its track `track` wide: the columns go there.
+    fn slide_sideways_bar(&mut self, left: f32, track: f32, cx: &mut Context<Self>) {
+        let (used, shown) = self.sideways_room(cx);
+        let most = (used - shown).max(0.);
+        let to = crate::sidebar_tree::bar_slide(left, track, most, shown);
+        self.scroll_sideways_to(to, cx);
     }
 
     fn render_header(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -3576,7 +3687,7 @@ impl FolderView {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sort(key, cx)));
             d = match w {
                 Some(w) => d.w(w).flex_shrink_0(),
-                None => d.flex_1().min_w(px(120.)),
+                None => d.flex_1().min_w(px(180.)),
             };
             d
         };
@@ -3590,16 +3701,16 @@ impl FolderView {
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ColumnResize>, _, cx| {
                 let Some((ix, sx, sw)) = this.col_drag else { return };
                 let mut w = this.col_widths(cx);
-                // no wider than the room left: a column that no longer fits is hidden, so
-                // widening one would make it (or its neighbour) vanish under the pointer
-                let most = (w[ix] + this.spare_width(cx)).clamp(w[ix].min(600.), 600.);
-                w[ix] = (sw - (f32::from(e.event.position.x) - sx)).clamp(70., most.max(70.)).round();
+                // the columns after Name scroll sideways: a column may grow past the pane's edge
+                w[ix] = (sw - (f32::from(e.event.position.x) - sx)).clamp(70., 1000.).round();
                 this.col_live = Some(w);
                 this.schedule_col_save(cx);
                 cx.notify();
             }))
             .child(col("h-name", t!("Name"), SortKey::Name, None, false, cx))
-            .children({
+            // the columns after Name: clipped to what the pane shows and scrolled sideways as the
+            // rows are (Name stands still)
+            .child(div().h_full().flex().flex_shrink(1.).min_w_0().overflow_hidden().child(h_flex().h_full().flex_shrink_0().relative().left(px(-self.h_off)).children({
                 // in the order the user dragged them to: a header picked up and dropped on
                 // another takes its place
                 let mut cells: Vec<(ColKey, Stateful<Div>)> = Vec::new();
@@ -3649,7 +3760,7 @@ impl FolderView {
                     })
                     .collect();
                 in_col_order(&order, cells)
-            })
+            })))
     }
 
     /// A column header dropped on another: it takes that one's place, and the order is saved.
@@ -3690,6 +3801,7 @@ impl FolderView {
 
     fn render_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = Palette::for_window(window);
+        let h_off = self.h_off;
         let drop_bg = p.selection;
         let drop_border = p.accent;
         let search_mode = self.is_search();
@@ -3986,7 +4098,7 @@ impl FolderView {
                 .child(
                     h_flex()
                         .flex_1()
-                        .min_w(px(120.))
+                        .min_w(px(180.))
                         .px_2()
                         .gap_2()
                         .items_center()
@@ -4040,7 +4152,8 @@ impl FolderView {
                         .children(cloud_badge),
                 )
                 // the columns after Name, in the order their headers were dragged to
-                .children({
+                // clipped to what the pane shows and scrolled sideways with the header
+                .child(div().h_full().flex().items_center().flex_shrink(1.).min_w_0().overflow_hidden().child(h_flex().h_full().items_center().flex_shrink_0().relative().left(px(-h_off)).children({
                     let mut cells: Vec<(ColKey, AnyElement)> = Vec::new();
                     cells.extend(tag_cell.map(|c| (ColKey::Tags, c.into_any_element())));
                     cells.extend(git_cell.map(|c| (ColKey::Git, c.into_any_element())));
@@ -4119,7 +4232,7 @@ impl FolderView {
                         cells.push((ColKey::Size, cell.into_any_element()));
                     }
                     in_col_order(&order, cells)
-                })
+                })))
                 // Settings → "Select files and folders on hover"
                 .when(hover_select, |row| {
                     row.on_hover(cx.listener(move |this, on: &bool, _, cx| {
@@ -4235,11 +4348,54 @@ impl FolderView {
         )
         .absolute()
         .size_full();
+        // (the pane got wider, a column narrower: the sideways offset stays within what there
+        // is to scroll to)
+        let details = self.view_mode == ViewMode::Details && list_body;
+        self.h_off = if details { self.h_off.clamp(0., self.sideways_most(cx)) } else { 0. };
+        let sideways = if details { self.sideways_bar(p, cx) } else { None };
+        // Shift and the wheel, or a sideways wheel (a touchpad): the details columns after Name
+        // scroll sideways, when there's somewhere to go
+        let me = cx.entity().downgrade();
+        let wheel = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let side = me.clone();
+                window.on_mouse_event(move |ev: &ScrollEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture || ev.modifiers.control || !bounds.contains(&ev.position) {
+                        return;
+                    }
+                    let (x, y) = match ev.delta {
+                        ScrollDelta::Lines(p) => (p.x * 40., p.y * 40.),
+                        ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+                    };
+                    let dx = if x != 0. { x } else if ev.modifiers.shift { y } else { 0. };
+                    if dx == 0. {
+                        return;
+                    }
+                    let used = side
+                        .update(cx, |v, cx| {
+                            if v.view_mode != ViewMode::Details || v.sideways_most(cx) < 1. {
+                                return false;
+                            }
+                            let to = v.h_off - dx;
+                            v.scroll_sideways_to(to, cx);
+                            true
+                        })
+                        .unwrap_or(false);
+                    if used {
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
         let header = (self.view_mode == ViewMode::Details).then(|| self.render_header(p, cx));
         v_flex()
             .size_full()
             .relative()
             .child(width_probe)
+            .when(details, |d| d.child(wheel))
             .children(header)
             .child(
                 div()
@@ -4310,7 +4466,8 @@ impl FolderView {
                     .when(side_bar && cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
                         let base = self.scroll.0.borrow().base_handle.clone();
                         d.child(Scrollbar::horizontal(&base).id("list-hscrollbar").mode(ScrollbarMode::Scrolling))
-                    }),
+                    })
+                    .children(sideways),
             )
             .into_any_element()
     }
