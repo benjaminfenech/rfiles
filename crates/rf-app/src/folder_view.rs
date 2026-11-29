@@ -21,6 +21,9 @@ use rf_core::entry::Filter;
 use rf_core::{Entry, History, Location, SortDir, SortKey, SortSpec, format};
 
 use crate::actions::*;
+
+#[path = "folder_tree.rs"]
+mod tree;
 use crate::icons::{self, Category};
 use crate::image_cache::ImageCache;
 use crate::places::{self, Places};
@@ -688,6 +691,8 @@ pub struct FolderView {
     /// Type-to-select buffer and when it was last extended.
     typeahead: (String, Instant),
     _rename_sub: Option<Subscription>,
+    /// Details: folders opened in place under their row.
+    tree: tree::Tree,
 }
 
 impl EventEmitter<FolderEvent> for FolderView {}
@@ -806,6 +811,7 @@ impl FolderView {
             _watch_task: None,
             renaming: None,
             _rename_sub: None,
+            tree: tree::Tree::default(),
             drag_origin: None,
             marquee: None,
             typeahead: (String::new(), Instant::now()),
@@ -1437,6 +1443,7 @@ impl FolderView {
             self.entries.clear();
             self.entries_gen += 1;
             self.parents.clear();
+            self.tree_reset(cx);
             self.visible.clear();
             self.selected.clear();
             self.cursor = None;
@@ -1691,11 +1698,13 @@ impl FolderView {
                 Msg::Batch(b) => {
                     self.entries.extend(b);
                     self.entries_gen += 1;
+                    self.tree.top = self.entries.len();
                 }
                 Msg::Hits(es, ps) => {
                     self.entries.extend(es);
                     self.entries_gen += 1;
                     self.parents.extend(ps);
+                    self.tree.top = self.entries.len();
                 }
                 Msg::Done(r) => {
                     done = true;
@@ -1718,6 +1727,10 @@ impl FolderView {
                     }
                 }
             }
+        }
+        if done {
+            // the open folders listed meanwhile (F5)
+            self.attach_kids();
         }
         // Small folders: keep fully sorted while streaming. Huge folders: append now, sort once at the end.
         if done && self.try_install_view(view) {
@@ -1812,10 +1825,11 @@ impl FolderView {
         // (Windows names ignore case: a rename that only changes case reports the old spelling)
         let mut gone: HashSet<String> = found.iter().map(|(n, _)| fold(n).into_owned()).collect();
         gone.extend(found.iter().filter_map(|(_, e)| e.as_ref()).map(|e| fold(&e.name).into_owned()));
-        let old_n = self.entries.len();
+        // (the current folder's own items; the open folders' are put back after)
+        let old_n = self.tree.top;
         let mut remap = vec![u32::MAX; old_n];
         let mut fresh = Vec::with_capacity(old_n + found.len());
-        for (i, e) in self.entries.iter().enumerate() {
+        for (i, e) in self.entries[..old_n].iter().enumerate() {
             if gone.contains(fold(&e.name).as_ref()) {
                 continue;
             }
@@ -1848,12 +1862,11 @@ impl FolderView {
     /// rename by name. `sorted`: the new entries' sort order when already known.
     fn swap_in(&mut self, new_entries: Vec<Entry>, view: Option<View>, sorted: Option<Vec<u32>>, cx: &mut Context<Self>) {
         let (was_selected, applying) = (self.selected.len(), Instant::now());
-        let selected_names: HashSet<Arc<str>> =
-            self.selected.iter().map(|&i| self.entries[i as usize].name.clone()).collect();
-        let cursor_name = self.cursor.and_then(|c| self.visible.get(c)).map(|&i| self.entries[i as usize].name.clone());
-        let renaming_name = self.renaming.as_ref().map(|(i, _)| self.entries[*i as usize].name.clone());
+        let place = self.place();
         self.entries = new_entries;
         self.entries_gen += 1;
+        self.tree.top = self.entries.len();
+        self.attach_kids();
         if let Some(s) = sorted {
             self.sorted_cache = Some((self.sort, self.entries_gen, Arc::new(s)));
         }
@@ -1862,13 +1875,8 @@ impl FolderView {
         }
         // measured folder sizes go back into the fresh entries (before the cursor is placed)
         self.resort_for_sizes(cx);
-        self.selected = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| selected_names.contains(&e.name))
-            .map(|(i, _)| i as u32)
-            .collect();
+        // the cursor's file renamed or deleted in the background: keep the place, not lose it
+        self.restore_place(place);
         if trace_live() {
             log::info!(
                 "live: update of {} entries, relisted in {} ms, applied in {} ms; selected {} of {}, cursor {:?}",
@@ -1879,24 +1887,6 @@ impl FolderView {
                 was_selected,
                 self.cursor
             );
-        }
-        // the cursor's file renamed or deleted in the background: keep the place, not lose it
-        let old_cursor = self.cursor;
-        self.cursor = cursor_name
-            .and_then(|n| self.visible.iter().position(|&i| self.entries[i as usize].name == n))
-            .or_else(|| old_cursor.filter(|_| !self.visible.is_empty()).map(|c| c.min(self.visible.len() - 1)));
-        if let Some(n) = renaming_name {
-            match self.entries.iter().position(|e| e.name == n) {
-                Some(i) => {
-                    if let Some(r) = self.renaming.as_mut() {
-                        r.0 = i as u32
-                    }
-                }
-                None => {
-                    self.renaming = None;
-                    self._rename_sub = None;
-                }
-            }
         }
         self.apply_reselect(cx);
         cx.notify();
@@ -1915,10 +1905,10 @@ impl FolderView {
             let extra: Extra = if group.needs_extra() { Some(&key) } else { None };
             match &self.sorted_cache {
                 // the same entries in the same order: only the filter or grouping changed
-                Some((sort, generation, sorted)) if *sort == self.sort && *generation == self.entries_gen && sorted.len() == self.entries.len() => {
-                    view_from_sorted(&self.entries, sorted.clone(), &self.filter, self.sort, self.group, extra)
+                Some((sort, generation, sorted)) if *sort == self.sort && *generation == self.entries_gen && sorted.len() == self.tree.top => {
+                    view_from_sorted(&self.entries[..self.tree.top], sorted.clone(), &self.filter, self.sort, self.group, extra)
                 }
-                _ => compute_view(&self.entries, &self.filter, self.sort, self.group, extra),
+                _ => compute_view(&self.entries[..self.tree.top], &self.filter, self.sort, self.group, extra),
             }
         };
         self.install_view(view);
@@ -1981,7 +1971,7 @@ impl FolderView {
     fn try_install_view(&mut self, view: Option<View>) -> bool {
         match view {
             // (a grouping that needs the tag store or the parents was not computed off this thread)
-            Some(v) if v.len == self.entries.len() && v.spec == (self.filter.clone(), self.sort, self.group) && !self.group.needs_extra() => {
+            Some(v) if v.len == self.tree.top && v.spec == (self.filter.clone(), self.sort, self.group) && !self.group.needs_extra() => {
                 self.install_view(v);
                 true
             }
@@ -2015,6 +2005,8 @@ impl FolderView {
             }
             (self.rows, self.row_of_vi, self.visible) = (rows, row_of_vi, visible);
         }
+        // the open folders' items under their rows
+        self.splice_kids();
         // Never act on items the user can't see (filtered out / hidden).
         if !self.selected.is_empty() {
             let vis: HashSet<u32> = self.visible.iter().copied().collect();
@@ -3215,6 +3207,9 @@ impl FolderView {
 
     /// Folder containing entry `ei` (differs per entry in search results).
     pub(crate) fn parent_of(&self, ei: u32) -> Option<&std::path::Path> {
+        if let Some(k) = (ei as usize).checked_sub(self.tree.top).filter(|_| !self.tree.parent.is_empty()) {
+            return self.tree.parent.get(k).map(|p| &**p);
+        }
         match self.parents.get(ei as usize) {
             Some(p) => Some(p),
             None => self.location().path(),
@@ -3824,6 +3819,7 @@ impl FolderView {
         let grouped = self.grouped();
         let row_h = self.row_h();
         let (col_tags, col_git, col_sync) = (vis.tags, vis.git, vis.sync);
+        let tree_on = self.tree_on(cx);
         let mut out = Vec::with_capacity(range.len());
         for r in range {
             let vi = if grouped {
@@ -4103,6 +4099,36 @@ impl FolderView {
                         .gap_2()
                         .items_center()
                         .overflow_hidden()
+                        // folders open in place: indented under theirs, an arrow on each folder
+                        .when(tree_on, |d| {
+                            let depth = self.depth_of(ei) as f32;
+                            let is_dir = e.is_dir();
+                            let open = is_dir && self.is_open(ei);
+                            d.child(
+                                div()
+                                    .id(("twisty", vi))
+                                    .ml(px(depth * TREE_INDENT))
+                                    .size(px(16.))
+                                    .mr(px(-4.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(3.))
+                                    .when(is_dir, |d| {
+                                        d.text_color(p.text_secondary)
+                                            .hover(|s| s.text_color(p.text).bg(p.hover))
+                                            .child(Icon::new(if open { L::ChevronDown } else { L::ChevronRight }).size(px(12.)))
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.toggle_open(ei, cx);
+                                                }),
+                                            )
+                                    }),
+                            )
+                        })
                         // Settings → "Show checkboxes when selecting items"
                         .when(checkboxes, |d| {
                             d.child(
@@ -4943,6 +4969,8 @@ fn empty_state(p: &Palette, icon: L, title: String, sub: &'static str) -> Div {
 
 /// Inline rename: how far the edit box reaches left of the name (its border plus padding), so
 /// the text inside starts exactly where the name was drawn.
+/// How far each level of folders opened in place is indented, px.
+const TREE_INDENT: f32 = 18.;
 const RENAME_INSET: f32 = 5.;
 
 pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
@@ -4969,6 +4997,10 @@ impl Render for FolderView {
                     inp.update(cx, |s, cx| s.focus(window, cx));
                 }
             });
+        }
+        // another layout, or the setting turned off: the folders opened in place close
+        if !self.tree.open.is_empty() && !self.tree_on(cx) {
+            self.close_all_folders(cx);
         }
         let p = Palette::for_window(window);
         let content = match self.location() {
@@ -5020,7 +5052,7 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| match this.view_mode {
                 ViewMode::Grid => this.move_cursor(-this.side_step(), false, cx),
                 ViewMode::Columns => this.up(cx),
-                ViewMode::Details => {}
+                ViewMode::Details => this.tree_left(cx),
             }))
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| match this.view_mode {
                 ViewMode::Grid => this.move_cursor(this.side_step(), false, cx),
@@ -5029,7 +5061,7 @@ impl Render for FolderView {
                         this.open_entry(ei, cx);
                     }
                 }
-                ViewMode::Details => {}
+                ViewMode::Details => this.tree_right(cx),
             }))
             .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_cursor(20, false, cx)))
             .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_cursor(-20, false, cx)))
