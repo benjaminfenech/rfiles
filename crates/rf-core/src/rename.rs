@@ -29,6 +29,18 @@ pub enum CaseKind {
     Lower,
     Upper,
     Title,
+    /// First letter capital, the rest lowercase; separators kept.
+    Sentence,
+    /// The words joined: `my-file-name`, `my_file_name`, `myFileName`, `MyFileName`.
+    Kebab,
+    Snake,
+    Camel,
+    Pascal,
+}
+
+impl CaseKind {
+    pub const ALL: [CaseKind; 8] =
+        [CaseKind::Lower, CaseKind::Upper, CaseKind::Title, CaseKind::Sentence, CaseKind::Kebab, CaseKind::Snake, CaseKind::Camel, CaseKind::Pascal];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +100,69 @@ pub fn split_ext(name: &str, is_dir: bool) -> (&str, &str) {
 
 fn title_case(s: &str) -> String {
     crate::sort::title(s)
+}
+
+/// The words of a name, for the cases that join them: runs of letters and digits, split at
+/// anything else and where a lowercase letter meets a capital ("myFile" → my, File;
+/// "HTMLFile" → HTML, File). Apostrophes join ("Don't" → Dont).
+fn words(s: &str) -> Vec<String> {
+    let chars: Vec<char> = s.chars().filter(|c| !matches!(c, '\'' | '\u{2019}')).collect();
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if !c.is_alphanumeric() {
+            if !cur.is_empty() {
+                out.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        if !cur.is_empty() && c.is_uppercase() {
+            let prev = chars[i - 1];
+            let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+            if prev.is_lowercase() || (prev.is_uppercase() && next_lower) {
+                out.push(std::mem::take(&mut cur));
+            }
+        }
+        cur.push(c);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// "word" → "Word" (the rest lowercase).
+fn capital(w: &str) -> String {
+    let mut cs = w.chars();
+    match cs.next() {
+        Some(first) => crate::sort::upper(&first.to_string()) + &crate::sort::lower(cs.as_str()),
+        None => String::new(),
+    }
+}
+
+/// `s` in case `k`.
+pub fn change_case(s: &str, k: CaseKind) -> String {
+    let lower = |ws: Vec<String>| ws.iter().map(|w| crate::sort::lower(w)).collect::<Vec<_>>();
+    match k {
+        CaseKind::Lower => crate::sort::lower(s),
+        CaseKind::Upper => crate::sort::upper(s),
+        CaseKind::Title => title_case(s),
+        CaseKind::Sentence => {
+            let low = crate::sort::lower(s);
+            match low.char_indices().find(|(_, c)| c.is_alphanumeric()) {
+                Some((i, c)) => format!("{}{}{}", &low[..i], crate::sort::upper(&c.to_string()), &low[i + c.len_utf8()..]),
+                None => low,
+            }
+        }
+        CaseKind::Kebab => lower(words(s)).join("-"),
+        CaseKind::Snake => lower(words(s)).join("_"),
+        CaseKind::Camel => words(s)
+            .iter()
+            .enumerate()
+            .map(|(i, w)| if i == 0 { crate::sort::lower(w) } else { capital(w) })
+            .collect(),
+        CaseKind::Pascal => words(s).iter().map(|w| capital(w)).collect(),
+    }
 }
 
 fn format_date(ms: i64) -> String {
@@ -200,11 +275,12 @@ fn transform(item: &RenameItem, idx: usize, spec: &RenameSpec, re: Option<&Resul
             // The extension (when included) is never cased with locale rules: ".AVI" must
             // become ".avi", not ".avı".
             let (words, ext_part) = if spec.include_ext { split_ext(target, item.is_dir) } else { (target, "") };
-            let words = match k {
-                CaseKind::Lower => crate::sort::lower(words),
-                CaseKind::Upper => crate::sort::upper(words),
-                CaseKind::Title => title_case(words),
-            };
+            let cased = change_case(words, *k);
+            // nothing but separators: no name left (not ".txt")
+            if cased.is_empty() && !words.is_empty() {
+                return Err(RenameError::Empty);
+            }
+            let words = cased;
             let ext_part = match k {
                 CaseKind::Upper => ext_part.to_ascii_uppercase(),
                 _ => ext_part.to_ascii_lowercase(),
@@ -351,6 +427,28 @@ mod tests {
         let mut s = c(CaseKind::Lower);
         s.include_ext = true;
         assert_eq!(ok(compute(&items(&["A.TXT"]), &s)), ["a.txt"]);
+    }
+
+    #[test]
+    fn joined_cases() {
+        let c = |k, n: &str| ok(compute(&items(&[n]), &RenameSpec::new(Mode::Case(k))))[0].clone();
+        let name = "My Holiday_Photos-2024.JPG";
+        assert_eq!(c(CaseKind::Kebab, name), "my-holiday-photos-2024.JPG");
+        assert_eq!(c(CaseKind::Snake, name), "my_holiday_photos_2024.JPG");
+        assert_eq!(c(CaseKind::Camel, name), "myHolidayPhotos2024.JPG");
+        assert_eq!(c(CaseKind::Pascal, name), "MyHolidayPhotos2024.JPG");
+        assert_eq!(c(CaseKind::Sentence, "THE quick Fox.txt"), "The quick fox.txt");
+        // capitals inside a word start a new one; acronyms stay together
+        assert_eq!(c(CaseKind::Kebab, "parseHTMLFile.rs"), "parse-html-file.rs");
+        assert_eq!(c(CaseKind::Snake, "[ASW] Black Clover - 179 [1080p].mkv"), "asw_black_clover_179_1080p.mkv");
+        assert_eq!(c(CaseKind::Kebab, "Don't Stop.mp3"), "dont-stop.mp3");
+        assert_eq!(c(CaseKind::Pascal, "my-project"), "MyProject");
+        // a name that is all separators has no words left
+        assert_eq!(compute(&items(&["---.txt"]), &RenameSpec::new(Mode::Case(CaseKind::Kebab)))[0], Err(RenameError::Empty));
+        // the extension, when included, is only lowercased
+        let mut s = RenameSpec::new(Mode::Case(CaseKind::Kebab));
+        s.include_ext = true;
+        assert_eq!(ok(compute(&items(&["My File.TXT"]), &s)), ["my-file.txt"]);
     }
 
     #[test]
