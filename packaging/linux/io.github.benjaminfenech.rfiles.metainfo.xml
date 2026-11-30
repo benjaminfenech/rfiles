@@ -32,6 +32,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.14.1" date="2026-11-30">
+      <description>
+        <p>
+          Folders open in place in the details view with an arrow before each one, and files
+          open in the default app chosen in Properties (some MP4s went to another player).
+        </p>
+      </description>
+    </release>
     <release version="0.14.0" date="2026-11-29">
       <description>
         <p>

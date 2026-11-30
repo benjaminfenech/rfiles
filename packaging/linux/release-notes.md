@@ -1,19 +1,11 @@
-Choose the default app for a file type, group headers in the grid, movable and scrollable columns, an Explorer-style List, and a draggable divider for split tabs.
+Folders that open in place in the details view, and MP4s that always open in your default app.
 
-## What's new since 0.13.0
+## What's new since 0.14.0
 
-- **Set the default app for a file type.** Properties → Opens with is a list of the apps for that type; picking one makes it the default everywhere (xdg-open, KDE, GNOME and other apps follow it). rfiles also notices a default changed elsewhere straight away, instead of after a restart.
-- **Drag a column header to move the column** in the details view; the rows follow and the order is remembered.
-- **Columns that don't fit scroll sideways** instead of disappearing: Name stays put, and Shift+wheel, a sideways touchpad swipe or the thin bar under the columns move the rest.
-- **Group headers in the grid view** when grouping is on, with folding and arrow keys that cross the headers.
-- **Collapse or expand all groups** with Ctrl+Shift+G (also in the right-click menu).
-- **An Explorer-style List:** Layout → List → "Fill the List column by column" fills each column from the top and scrolls sideways.
-- **Drag the divider between split panes**; a double click halves them again.
-- A list with every group folded no longer says "This folder is empty".
+- **Expandable folders:** in the details view an arrow before each folder opens it in place, under its row, as in Dolphin. Select, open, rename, drag, copy or delete what's inside without going into the folder, and open folders inside it too. Right opens the folder at the cursor, Left closes it or goes to the folder an item is in. Open folders update live. Layout → "Expandable folders" turns it off.
+- **Files open in the app you chose.** Some MP4s (those tagged as M4V inside) opened in another player even with a different default set, because `xdg-open` saw them as another type. rfiles now opens files with the default app it shows in Properties.
 
-Several of these come from rustyfiles 0.9.4–1.0.2.
-
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.0 available"). From 0.7.0 or older, install by hand once as below.
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.1 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 
