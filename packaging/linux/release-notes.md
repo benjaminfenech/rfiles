@@ -1,11 +1,12 @@
-Folders that open in place in the details view, and MP4s that always open in your default app.
+More ways to rename: lowercase, kebab-case, snake_case and more from the right-click menu, a safer rename box, and columns that fit their contents with a double click.
 
-## What's new since 0.14.0
+## What's new since 0.14.1
 
-- **Expandable folders:** in the details view an arrow before each folder opens it in place, under its row, as in Dolphin. Select, open, rename, drag, copy or delete what's inside without going into the folder, and open folders inside it too. Right opens the folder at the cursor, Left closes it or goes to the folder an item is in. Open folders update live. Layout → "Expandable folders" turns it off.
-- **Files open in the app you chose.** Some MP4s (those tagged as M4V inside) opened in another player even with a different default set, because `xdg-open` saw them as another type. rfiles now opens files with the default app it shows in Properties.
+- **More letter cases.** Bulk rename → Letter case adds Sentence case, kebab-case, snake_case, camelCase and PascalCase to lowercase, UPPERCASE and Title Case. Right-click → **Change case** applies any of them at once, to one file or many. The extension is kept, and names that would clash are left alone and listed.
+- **The rename box keeps its keys.** At either end of the name, the arrows, Backspace and Delete no longer reach the folder. Before, they could select another file, go back a folder, or delete the file being renamed. Ctrl+C, V and Z with nothing selected in the box no longer act on your files either.
+- **Double-click a column's divider** in the details view to fit the column to its widest entry or its title.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.1 available"). From 0.7.0 or older, install by hand once as below.
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.2 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 
