@@ -224,6 +224,61 @@ impl BulkRename {
     }
 }
 
+/// How a letter case is offered (the joined ones written in themselves, as everyone knows
+/// them).
+pub(crate) fn case_label(k: CaseKind) -> &'static str {
+    match k {
+        CaseKind::Lower => t!("lowercase"),
+        CaseKind::Upper => t!("UPPERCASE"),
+        CaseKind::Title => t!("Title Case"),
+        CaseKind::Sentence => t!("Sentence case"),
+        CaseKind::Kebab => "kebab-case",
+        CaseKind::Snake => "snake_case",
+        CaseKind::Camel => "camelCase",
+        CaseKind::Pascal => "PascalCase",
+    }
+}
+
+/// Right-click → Change case: renames `paths` at once, extensions kept, each folder's items
+/// as one batch (so swapped names work). A name that would clash or end up empty is left as
+/// it is, and the rest go ahead; what was left is said afterwards.
+pub(crate) fn change_case_now(paths: Vec<PathBuf>, k: CaseKind, win: AnyWindowHandle, cx: &mut App) {
+    let work = cx.background_spawn(async move {
+        let mut by_dir: std::collections::BTreeMap<PathBuf, Vec<String>> = Default::default();
+        for p in &paths {
+            if let (Some(dir), Some(name)) = (p.parent(), p.file_name()) {
+                by_dir.entry(dir.to_path_buf()).or_default().push(name.to_string_lossy().into_owned());
+            }
+        }
+        let mut errors = Vec::new();
+        for (dir, names) in by_dir {
+            let items: Vec<RenameItem> = names.iter().map(|n| RenameItem::new(n.clone(), dir.join(n).is_dir(), 0)).collect();
+            let batch: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
+            let existing: Vec<String> = std::fs::read_dir(&dir)
+                .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !batch.contains(&n.to_lowercase())).collect())
+                .unwrap_or_default();
+            let spec = RenameSpec { mode: Mode::Case(k), include_ext: false, existing };
+            let mut pairs = Vec::new();
+            for (old, r) in names.iter().zip(rename::compute(&items, &spec)) {
+                match r {
+                    Ok(new) if new != *old => pairs.push((old.clone(), new)),
+                    Ok(_) => {}
+                    Err(e) => errors.push(format!("{old}: {e}")),
+                }
+            }
+            errors.extend(run_plan(&dir, &pairs));
+        }
+        errors
+    });
+    cx.spawn(async move |cx| {
+        let errors = work.await;
+        if !errors.is_empty() {
+            cx.update(|cx| crate::ops::alert_box(t!("Change case").to_string(), errors.join("\n"), win, cx));
+        }
+    })
+    .detach();
+}
+
 /// Executes the swap-safe plan; returns one message per failure.
 fn run_plan(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec<String> {
     let pid = std::process::id();
@@ -414,12 +469,9 @@ impl Render for BulkRename {
                 )
                 .into_any_element(),
             Tab::Case => {
-                let mut row = h_flex().p_0p5().gap_0p5().rounded(theme::RADIUS).bg(p.hover).w_auto();
-                for (i, (k, label)) in [(CaseKind::Lower, t!("lowercase")), (CaseKind::Upper, t!("UPPERCASE")), (CaseKind::Title, t!("Title Case"))]
-                    .into_iter()
-                    .enumerate()
-                {
-                    row = row.child(chip(("br-case", i), label, self.case_kind == k, &p).on_click(cx.listener(move |this, _, _, cx| {
+                let mut row = h_flex().flex_wrap().p_0p5().gap_0p5().rounded(theme::RADIUS).bg(p.hover).w_auto();
+                for (i, k) in CaseKind::ALL.into_iter().enumerate() {
+                    row = row.child(chip(("br-case", i), case_label(k), self.case_kind == k, &p).on_click(cx.listener(move |this, _, _, cx| {
                         this.case_kind = k;
                         this.recompute(cx);
                     })));

@@ -326,6 +326,19 @@ impl FolderView {
             let shelf_items = items.to_vec();
             v.push(Item::action(t!("Add to shelf"), icon(L::Inbox), act(me, move |_, _, cx| cx.emit(FolderEvent::AddToShelf(shelf_items.clone())))).hint("Ctrl+Shift+S"));
         }
+        // lowercase, kebab-case… right away, for one item or many
+        if !items.is_empty() && items.iter().all(|p| crate::archive_view::split_inside(p).is_none()) {
+            let case_items = rf_core::rename::CaseKind::ALL
+                .into_iter()
+                .map(|k| {
+                    let paths = items.to_vec();
+                    Item::action(crate::bulk_rename::case_label(k), MenuIcon::None, move |w, cx| {
+                        crate::bulk_rename::change_case_now(paths.clone(), k, w.window_handle(), cx)
+                    })
+                })
+                .collect();
+            v.push(Item::sub(t!("Change case"), icon(L::ALargeSmall), case_items));
+        }
         if items.len() > 1 && !self.is_search() {
             let b = items.to_vec();
             v.push(Item::action(t!("Bulk rename…"), icon(L::PencilLine), act(me, move |_, _, cx| cx.emit(FolderEvent::BulkRename(b.clone())))).hint("F2"));
