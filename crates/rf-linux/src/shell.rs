@@ -27,8 +27,27 @@ fn exec(path: &Path, verb: Option<&str>, _args: Option<&str>) -> anyhow::Result<
     }
 }
 /// Opens a file with its default handler (same as double-click in Explorer).
+///
+/// A file goes to the app rfiles finds for its type (the one Properties shows and sets), not
+/// through `xdg-open`: outside GNOME and KDE that asks `file` for the type, which names an
+/// MP4 `video/x-m4v`, an alias `xdg-mime` doesn't follow, so the default set for
+/// `video/mp4` is passed over. Folders, URLs and types without an app still use `xdg-open`.
 pub fn open(path: &Path) -> anyhow::Result<()> {
+    if let Some(app) = app_to_open(path) {
+        return crate::xdg_apps::launch(app, &[path.to_path_buf()]);
+    }
     exec(path, None, None)
+}
+
+fn app_to_open(path: &Path) -> Option<&'static crate::xdg_apps::App> {
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let mime = crate::xdg_apps::mime_for_path(path);
+    if mime == "application/octet-stream" {
+        return None;
+    }
+    crate::xdg_apps::default_app(&mime)
 }
 /// Shows the shell "Open with" dialog.
 ///
