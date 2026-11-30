@@ -2664,6 +2664,7 @@ impl FolderView {
                 .border_color(p.accent)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .key_context("RenameBox")
+                .map(rename_box_keys)
                 .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_1().text_xs().text_center())
                 .into_any_element(),
             None => div()
@@ -4036,6 +4037,7 @@ impl FolderView {
                     .border_color(p.accent)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .key_context("RenameBox")
+                    .map(rename_box_keys)
                     .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_0())
                     .into_any_element(),
                 None => div()
@@ -4744,6 +4746,34 @@ fn came_from_child(from: Option<&std::path::Path>, to: Option<&std::path::Path>)
 
 /// Columns for a row of equal cards: as many as fit at `min` width, but enough that none is
 /// wider than `max` (all columns share the width evenly).
+/// The rename box keeps the keys it doesn't use: past either end of the name, the arrows,
+/// Home / End, Backspace and Delete would otherwise go on to the folder (another item
+/// selected, back a folder, the file deleted), as would Ctrl+C / X / V / Z / Y with nothing to
+/// copy or undo in the box.
+fn rename_box_keys(d: Div) -> Div {
+    d.on_action(|_: &GoBack, _, _| {})
+        .on_action(|_: &SelectNext, _, _| {})
+        .on_action(|_: &SelectPrev, _, _| {})
+        .on_action(|_: &SelectFirst, _, _| {})
+        .on_action(|_: &SelectLast, _, _| {})
+        .on_action(|_: &SelectLeft, _, _| {})
+        .on_action(|_: &SelectRight, _, _| {})
+        .on_action(|_: &ExtendNext, _, _| {})
+        .on_action(|_: &ExtendPrev, _, _| {})
+        .on_action(|_: &PageUp, _, _| {})
+        .on_action(|_: &PageDown, _, _| {})
+        .on_action(|_: &SelectAll, _, _| {})
+        .on_action(|_: &DeleteItems, _, _| {})
+        .on_action(|_: &DeletePermanently, _, _| {})
+        .on_action(|_: &DuplicateItems, _, _| {})
+        .on_action(|_: &CopyItems, _, _| {})
+        .on_action(|_: &CutItems, _, _| {})
+        .on_action(|_: &PasteItems, _, _| {})
+        .on_action(|_: &PasteIntoSelected, _, _| {})
+        .on_action(|_: &Undo, _, _| {})
+        .on_action(|_: &Redo, _, _| {})
+}
+
 fn tile_cols(avail: f32, min: f32, max: f32, gap: f32) -> u16 {
     let fit = ((avail + gap) / (min + gap)).floor().max(1.);
     let need = ((avail + gap) / (max + gap)).ceil().max(1.);
