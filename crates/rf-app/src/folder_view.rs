@@ -3639,8 +3639,14 @@ impl FolderView {
                 .child(div().mx_auto().w(px(1.)).h_full().bg(p.divider))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
+                        // a double click fits the column to what's in it, as Excel does
+                        if ev.click_count == 2 {
+                            this.col_drag = None;
+                            this.fit_column(ix, window, cx);
+                            return;
+                        }
                         let cur = this.col_widths(cx)[ix];
                         this.col_drag = Some((ix, f32::from(ev.position.x), cur));
                     }),
@@ -3757,6 +3763,108 @@ impl FolderView {
                     .collect();
                 in_col_order(&order, cells)
             })))
+    }
+
+    /// The text column `ix` shows for entry `ei`, and what goes before it (a tag's dot, the
+    /// sync icon), px. Empty where the cell is.
+    fn cell_text(&self, ix: usize, ei: u32, cx: &App) -> (String, f32) {
+        let e = &self.entries[ei as usize];
+        let prefs = cx.global::<crate::settings::Settings>();
+        match ix {
+            0 => (format::datetime(e.modified_ms), 0.),
+            1 => (format::datetime(e.created_ms), 0.),
+            2 => (icons::type_label(e).to_string(), 0.),
+            3 if !e.is_dir() => (format::size(e.size), 0.),
+            3 => {
+                let on_disk = prefs.folder_size_on_disk;
+                let known = self.path_of(ei).and_then(|p| self.folder_sizes.get(&p).map(|s| s.text(on_disk)));
+                (known.unwrap_or_default(), 0.)
+            }
+            4 => {
+                let store = &cx.global::<crate::tags::Tags>().0;
+                let first = self.path_of(ei).and_then(|p| store.tags_of(&p).first().and_then(|id| store.def(*id)).map(|d| crate::i18n::td(&d.name).to_string()));
+                first.map_or((String::new(), 0.), |n| (n, 12.))
+            }
+            5 => {
+                let st = self.git.as_ref().and_then(|g| rf_linux::git::state_for_child(g, self.parent_of(ei)?, &e.name));
+                (st.map(git_label).unwrap_or("").to_string(), 0.)
+            }
+            6 => {
+                const PINNED: u32 = 0x80000;
+                let label = if e.is_cloud_placeholder() {
+                    t!("Online-only")
+                } else if e.attrs & PINNED != 0 {
+                    t!("Always keep on this device")
+                } else {
+                    t!("Available on this device")
+                };
+                (label.to_string(), 18.)
+            }
+            7..=10 => {
+                let c = self.git_commits.as_ref().filter(|_| self.parent_of(ei) == self.location().path()).and_then(|m| m.get(&*e.name));
+                let text = match (ix, c) {
+                    (_, None) => String::new(),
+                    (7, Some(c)) => c.message.clone(),
+                    (8, Some(c)) => c.author.clone(),
+                    (9, Some(c)) => format::datetime(c.time_ms),
+                    (_, Some(c)) => c.sha.clone(),
+                };
+                (text, 0.)
+            }
+            _ if e.mode == 0 => (String::new(), 0.),
+            11 => (rf_linux::perms::user_label(e.uid).to_string(), 0.),
+            12 => (rf_linux::perms::group_label(e.gid).to_string(), 0.),
+            _ => (rf_linux::perms::mode_string(e.mode).to_string(), 0.),
+        }
+    }
+
+    /// Double click on a column's resize handle: the column takes the width of its widest
+    /// entry or its header, whichever is wider (the first 5,000 items are measured).
+    fn fit_column(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let rem = f32::from(window.rem_size());
+        let font = window.text_style().font();
+        let measure = |s: &str, size: f32, mono: bool| -> f32 {
+            if s.is_empty() {
+                return 0.;
+            }
+            let mut f = font.clone();
+            if mono {
+                f.family = "monospace".into();
+            }
+            let run = TextRun { len: s.len(), font: f, color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+            f32::from(window.text_system().shape_line(s.to_string().into(), px(size), &[run], None).width)
+        };
+        let header = match ix {
+            0 => t!("Date modified"),
+            1 => t!("Date created"),
+            2 => t!("Type"),
+            3 => t!("Size"),
+            4 => t!("File tag"),
+            5 => t!("Git status"),
+            6 => t!("Sync status"),
+            7 => t!("Last commit message"),
+            8 => t!("Commit author"),
+            9 => t!("Commit date"),
+            10 => t!("Commit hash"),
+            11 => t!("Owner"),
+            12 => t!("Group"),
+            _ => t!("Permissions"),
+        };
+        // the label, and the sort arrow it may carry
+        let mut widest = measure(header, rem * 0.75, false) + 16.;
+        let mut seen = HashSet::new();
+        for &ei in self.visible.iter().take(5000) {
+            let (text, before) = self.cell_text(ix, ei, cx);
+            if seen.insert(text.clone()) || before > 0. {
+                widest = widest.max(before + measure(&text, rem * 0.875, ix == 13));
+            }
+        }
+        let mut w = self.col_widths(cx);
+        // the cell's padding, and a little room so the text isn't cut by a pixel
+        w[ix] = (widest + 16. + 6.).clamp(70., 1000.).round();
+        self.col_live = Some(w);
+        self.schedule_col_save(cx);
+        cx.notify();
     }
 
     /// A column header dropped on another: it takes that one's place, and the order is saved.
