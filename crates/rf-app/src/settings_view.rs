@@ -2115,6 +2115,17 @@ const RELEASES_URL: &str = "https://github.com/benjaminfenech/rfiles/releases";
 /// The project rfiles grew out of.
 const UPSTREAM_URL: &str = "https://github.com/gelenmedya/rustyfiles";
 
+/// How far the download is: a thin bar, filled up to `pct`.
+fn progress_bar(p: &Palette, pct: u8) -> AnyElement {
+    div()
+        .w(px(160.))
+        .h(px(6.))
+        .rounded_full()
+        .bg(p.pressed)
+        .child(div().h_full().rounded_full().bg(p.accent).w(relative(f32::from(pct.max(2)) / 100.)))
+        .into_any_element()
+}
+
 /// Updates from GitHub Releases: where things stand and the button that fits.
 fn update_card(p: &Palette) -> AnyElement {
     use crate::about::UpdateState as S;
@@ -2133,7 +2144,7 @@ fn update_card(p: &Palette) -> AnyElement {
             let notes = button("upd-notes", p, "Release notes", move |_, _| open_url(&url));
             let action = if crate::about::installable() {
                 button("upd-install", p, "Install", |window, cx| {
-                    crate::about::run(cx, crate::about::install_available);
+                    crate::about::start_install(cx);
                     window.refresh();
                 })
             } else {
@@ -2144,7 +2155,7 @@ fn update_card(p: &Palette) -> AnyElement {
             let how = if crate::about::installable() { "Your desktop may ask for your password to install it." } else { "This copy wasn't installed from a package: download it from the release page." };
             (L::Download, format!("rfiles {} is available. {how}", r.version), h_flex().gap_2().child(notes).child(action).into_any_element())
         }
-        S::Downloading(v, pct) => (L::Download, format!("Downloading rfiles {v}… {pct}%"), div().into_any_element()),
+        S::Downloading(v, pct) => (L::Download, format!("Downloading rfiles {v}… {pct}%"), progress_bar(p, pct)),
         S::Installing(v) => (L::Download, format!("Installing rfiles {v}…"), div().into_any_element()),
         S::Installed(v) => (
             L::CircleCheck,

@@ -83,9 +83,16 @@ pub fn check(manual: bool) {
     }
 }
 
-/// Downloads and installs the available release. Blocking: off the UI thread.
-pub fn install_available() {
+/// Install: says "Downloading… 0%" at once (the signed checksum list is fetched first, which
+/// takes a moment), then downloads and installs the release off the UI thread.
+pub fn start_install(cx: &mut gpui_kit::App) {
     let UpdateState::Available(r) = update_state() else { return };
+    set(UpdateState::Downloading(r.version.clone(), 0));
+    run(cx, move || install(r));
+}
+
+/// Downloads and installs `r`. Blocking: off the UI thread.
+fn install(r: Release) {
     let kind = update::install_kind();
     // the checksums come from the release's signed list, never from GitHub alone
     let signed = match update::verify_signed(&r) {
@@ -97,7 +104,6 @@ pub fn install_available() {
         return;
     };
     let v = r.version.clone();
-    set(UpdateState::Downloading(v.clone(), 0));
     let progress = |done: u64, total: u64| set(UpdateState::Downloading(v.clone(), (done * 100 / total.max(1)).min(100) as u8));
     let file = match update::download(&asset, &update::download_dir(), &progress, &|| false) {
         Ok(f) => f,
@@ -141,11 +147,17 @@ pub fn spawn_checks(cx: &mut gpui_kit::App) {
 }
 
 /// Runs `job` off the UI thread and redraws the windows while the update is busy.
-pub fn run(cx: &mut gpui_kit::App, job: fn()) {
+pub fn run(cx: &mut gpui_kit::App, job: impl FnOnce() + Send + 'static) {
     cx.spawn(async move |cx| {
-        let task = cx.background_executor().spawn(async move { job() });
-        cx.background_executor().timer(Duration::from_millis(50)).await;
-        while busy() {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = done.clone();
+        let task = cx.background_executor().spawn(async move {
+            job();
+            d.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        // redrawn until the job ends (not only while the state says busy: a job may take a
+        // moment before it says so)
+        while !done.load(std::sync::atomic::Ordering::Relaxed) {
             cx.update(|cx| cx.refresh_windows());
             cx.background_executor().timer(Duration::from_millis(200)).await;
         }
