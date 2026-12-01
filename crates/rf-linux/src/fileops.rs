@@ -62,15 +62,50 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     let e = std::io::Error::last_os_error();
     match e.raw_os_error() {
+        // a case-insensitive file system (SMB, exFAT…) sees "foo.txt" in "Foo.txt"
+        Some(libc::EEXIST) if case_alias(from, to) => rename_via_temp(from, to),
         // not supported by this file system (some FUSE / network ones): check, then rename
         Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => {
             if std::fs::symlink_metadata(to).is_ok() {
+                if case_alias(from, to) {
+                    return rename_via_temp(from, to);
+                }
                 return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
             }
             std::fs::rename(from, to)
         }
         _ => Err(e),
     }
+}
+
+/// Whether `to` only "exists" because the file system ignores case: the names differ only in
+/// case, and the folder has no item named exactly `to`. (By listing, not by inode: network
+/// mounts may make inodes up per name.)
+pub fn case_alias(from: &Path, to: &Path) -> bool {
+    let (Some(a), Some(b)) = (from.file_name(), to.file_name()) else { return false };
+    let (a, b) = (a.to_string_lossy(), b.to_string_lossy());
+    if a == b || a.to_lowercase() != b.to_lowercase() || from.parent() != to.parent() {
+        return false;
+    }
+    let Some(dir) = to.parent() else { return false };
+    match std::fs::read_dir(dir) {
+        Ok(rd) => !rd.flatten().any(|e| e.file_name().to_string_lossy() == b),
+        Err(_) => false,
+    }
+}
+
+/// A case-only rename where the file system ignores case: through a free temporary name
+/// beside it, put back if the second step fails.
+fn rename_via_temp(from: &Path, to: &Path) -> std::io::Result<()> {
+    let dir = from.parent().unwrap_or(Path::new("."));
+    let tmp = (0..)
+        .map(|i| dir.join(format!(".~rf-rename-{}-{i}", std::process::id())))
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .expect("a free name");
+    std::fs::rename(from, &tmp)?;
+    std::fs::rename(&tmp, to).inspect_err(|_| {
+        let _ = std::fs::rename(&tmp, from);
+    })
 }
 
 /// "Yeni klasör", "Yeni klasör (2)", … — returns the created path.
@@ -489,6 +524,43 @@ mod tests {
         t.ask = Some(Box::new(|c| Some(vec![Resolve::Replace; c.len()])));
         assert!(transfer_tracked(Transfer::Move, &[d.join("a/aynı.txt")], &d.join("b"), Arc::new(t)).unwrap());
         assert_eq!(std::fs::read(d.join("b/aynı.txt")).unwrap(), b"daha yeni");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod case_rename_tests {
+    use super::*;
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("rf-case-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_case_alias_is_only_a_name_the_folder_does_not_have() {
+        let d = dir("alias");
+        let (a, b) = (d.join("Foo.txt"), d.join("foo.txt"));
+        std::fs::write(&a, "x").unwrap();
+        assert!(case_alias(&a, &b));
+        // another file really has that name (a case-sensitive folder)
+        std::fs::write(&b, "y").unwrap();
+        assert!(!case_alias(&a, &b));
+        assert!(!case_alias(&a, &d.join("bar.txt")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn renaming_through_a_temporary_name_lands_on_the_new_name() {
+        let d = dir("temp");
+        let (a, b) = (d.join("Foo.txt"), d.join("foo.txt"));
+        std::fs::write(&a, "x").unwrap();
+        rename_via_temp(&a, &b).unwrap();
+        let names: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["foo.txt"]);
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "x");
         let _ = std::fs::remove_dir_all(&d);
     }
 }
