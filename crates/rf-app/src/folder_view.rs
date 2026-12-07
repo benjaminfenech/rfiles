@@ -2322,11 +2322,34 @@ impl FolderView {
 
     fn select_range(&mut self, from: usize, to: usize) {
         self.selected.clear();
+        self.add_range(from, to);
+    }
+
+    /// Adds `visible[from..=to]` (either way round) to the selection; the cursor goes to `to`.
+    /// Ctrl+Shift and a click: a second run of items beside the first, as in File Explorer.
+    fn add_range(&mut self, from: usize, to: usize) {
         let (a, b) = if from <= to { (from, to) } else { (to, from) };
         for vi in a..=b.min(self.visible.len().saturating_sub(1)) {
             self.selected.insert(self.visible[vi]);
         }
         self.cursor = Some(to);
+    }
+
+    /// The shown items of the selected items' types become the selection: the same extensions
+    /// (in any case), and the folders when a folder is selected. With nothing selected, the
+    /// cursor's item counts.
+    pub(crate) fn select_same_type(&mut self, cx: &mut Context<Self>) {
+        let key = |e: &Entry| same_type_key(&e.name, e.is_dir());
+        let mut from: Vec<u32> = self.selected.iter().copied().collect();
+        if from.is_empty() {
+            from.extend(self.cursor_entry());
+        }
+        let kinds: HashSet<Option<String>> = from.iter().filter_map(|&i| self.entries.get(i as usize)).map(key).collect();
+        if kinds.is_empty() {
+            return;
+        }
+        self.selected = self.visible.iter().copied().filter(|&i| self.entries.get(i as usize).is_some_and(|e| kinds.contains(&key(e)))).collect();
+        cx.notify();
     }
 
     fn move_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
@@ -2800,7 +2823,11 @@ impl FolderView {
         }
         if ev.modifiers.shift {
             let anchor = self.anchor.unwrap_or(vi);
-            self.select_range(anchor, vi);
+            if ev.modifiers.control {
+                self.add_range(anchor, vi);
+            } else {
+                self.select_range(anchor, vi);
+            }
             self.anchor = Some(anchor);
         } else if ev.modifiers.control {
             if !self.selected.remove(&ei) {
@@ -5314,6 +5341,7 @@ impl Render for FolderView {
                 this.selected = next;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &SelectSameType, _, cx| this.select_same_type(cx)))
             .on_action(cx.listener(|this, _: &SelectByPattern, window, cx| this.ask_select_pattern(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSelection, _, cx| {
                 if let Some(ei) = this.cursor.and_then(|c| this.visible.get(c)).copied() {
@@ -5547,6 +5575,29 @@ mod grid_units_tests {
         assert_eq!(units.len(), 1 + 3 + 1);
         assert_eq!(units[4], GridUnit::Header("Folded".into(), 4));
         assert_eq!(first, [1, 1]);
+    }
+}
+
+/// What counts as "the same type" for [`FolderView::select_same_type`]: a folder is `None`, a
+/// file its extension in lower case ("" for none).
+fn same_type_key(name: &str, is_dir: bool) -> Option<String> {
+    if is_dir {
+        return None;
+    }
+    Some(std::path::Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod same_type_tests {
+    use super::same_type_key;
+
+    #[test]
+    fn the_same_type_is_the_extension_in_any_case_and_folders_are_one_kind() {
+        assert_eq!(same_type_key("a.JPG", false), same_type_key("b.jpg", false));
+        assert_ne!(same_type_key("a.jpg", false), same_type_key("a.jpeg", false));
+        assert_eq!(same_type_key("Makefile", false), Some(String::new()));
+        assert_eq!(same_type_key("photos.2024", true), None, "a folder's dot is no extension");
+        assert_eq!(same_type_key("archive.tar.gz", false), Some("gz".into()));
     }
 }
 
