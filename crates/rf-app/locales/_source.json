@@ -5605,5 +5605,9 @@
  {
   "id": "b48c39f8",
   "en": "Select the same type"
+ },
+ {
+  "id": "ca9979fa",
+  "en": "Close duplicate tabs"
  }
 ]
