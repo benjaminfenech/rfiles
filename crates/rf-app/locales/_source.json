@@ -5603,6 +5603,10 @@
   "en": "Change case"
  },
  {
+  "id": "cd1d3726",
+  "en": "Size all columns to fit"
+ },
+ {
   "id": "ca9979fa",
   "en": "Close duplicate tabs"
  }
