@@ -339,6 +339,7 @@ impl FolderView {
                 .collect();
             v.push(Item::sub(t!("Change case"), icon(L::ALargeSmall), case_items));
         }
+        v.push(Item::action(t!("Select the same type"), icon(L::Files), act(me, |v, _, cx| v.select_same_type(cx))));
         if items.len() > 1 && !self.is_search() {
             let b = items.to_vec();
             v.push(Item::action(t!("Bulk rename…"), icon(L::PencilLine), act(me, move |_, _, cx| cx.emit(FolderEvent::BulkRename(b.clone())))).hint("F2"));

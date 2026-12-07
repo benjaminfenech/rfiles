@@ -70,6 +70,7 @@ gpui_kit::actions!(
         ZoomOut,
         AddToShelf,
         InvertSelection,
+        SelectSameType,
         SelectByPattern,
         ToggleSelection,
         ToggleShelf,
