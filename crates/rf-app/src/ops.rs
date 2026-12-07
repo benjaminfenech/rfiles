@@ -573,11 +573,12 @@ impl FolderView {
                     }
                     // Another item already has that name (a case-only change is fine): say so
                     // plainly instead of the shell's "parameter is incorrect".
-                    let dst = f2.with_file_name(&n2);
+                    let (src, dst) = (f2.clone(), f2.with_file_name(&n2));
                     let clash = cx
                         .background_spawn(async move {
-                            // names are case-sensitive: "A.txt" is another file
-                            std::fs::symlink_metadata(&dst).is_ok()
+                            // names are case-sensitive: "A.txt" is another file, except where
+                            // the file system ignores case (SMB) and it's this one
+                            std::fs::symlink_metadata(&dst).is_ok() && !rf_linux::fileops::case_alias(&src, &dst)
                         })
                         .await;
                     if clash {
