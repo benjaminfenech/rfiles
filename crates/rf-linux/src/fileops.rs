@@ -96,16 +96,52 @@ pub fn case_alias(from: &Path, to: &Path) -> bool {
 
 /// A case-only rename where the file system ignores case: through a free temporary name
 /// beside it, put back if the second step fails.
+///
+/// A rename's "done" isn't trusted here: a cifs mount has returned success for the second step
+/// while the file stayed under the temporary name (the kernel took the new spelling for the
+/// same file, so it had nothing to do). So the server's listing must show the new name and no
+/// longer the temporary one; if not, it's tried again for a moment (cached names expire), then
+/// the file goes back. The temporary name is visible, not a dot file, so a file left there
+/// can still be found.
 fn rename_via_temp(from: &Path, to: &Path) -> std::io::Result<()> {
     let dir = from.parent().unwrap_or(Path::new("."));
+    let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = (0..)
-        .map(|i| dir.join(format!(".~rf-rename-{}-{i}", std::process::id())))
+        .map(|i| dir.join(if i == 0 { format!("{name}~rf-case") } else { format!("{name}~rf-case{i}") }))
         .find(|p| std::fs::symlink_metadata(p).is_err())
         .expect("a free name");
     std::fs::rename(from, &tmp)?;
-    std::fs::rename(&tmp, to).inspect_err(|_| {
-        let _ = std::fs::rename(&tmp, from);
-    })
+    let mut last = None;
+    for attempt in 0..6 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        match std::fs::rename(&tmp, to) {
+            Ok(()) if moved(dir, &tmp, to) => return Ok(()),
+            Ok(()) => last = None,
+            Err(e) => {
+                last = Some(e);
+                break;
+            }
+        }
+    }
+    // put back under the old name
+    let _ = std::fs::rename(&tmp, from);
+    let err = last.unwrap_or_else(|| std::io::Error::other("the file system didn't apply the new name"));
+    if listed(dir, &tmp) {
+        return Err(std::io::Error::new(err.kind(), format!("{err}; the file is now named {}", tmp.display())));
+    }
+    Err(err)
+}
+
+/// The server's listing has `to` and no longer `tmp` (exact names).
+fn moved(dir: &Path, tmp: &Path, to: &Path) -> bool {
+    listed(dir, to) && !listed(dir, tmp)
+}
+
+fn listed(dir: &Path, p: &Path) -> bool {
+    let Some(n) = p.file_name() else { return false };
+    std::fs::read_dir(dir).is_ok_and(|rd| rd.flatten().any(|e| e.file_name() == n))
 }
 
 /// "Yeni klasör", "Yeni klasör (2)", … — returns the created path.
