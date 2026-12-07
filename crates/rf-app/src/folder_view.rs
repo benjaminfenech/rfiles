@@ -636,6 +636,9 @@ pub struct FolderView {
     load_started: Instant,
     _load_task: Option<Task<()>>,
     scroll: UniformListScrollHandle,
+    /// A drag held near the list's top or bottom edge: the scroll's speed (px a frame, negative
+    /// up) and when a drag event last said so. See [`FolderView::drag_near_edge`].
+    drag_edge: Option<(f32, Instant)>,
     pub focus: FocusHandle,
     /// Re-select this name after the next load (e.g. after going up a level).
     reselect: Option<String>,
@@ -803,6 +806,7 @@ impl FolderView {
             load_started: Instant::now(),
             _load_task: None,
             scroll: UniformListScrollHandle::new(),
+            drag_edge: None,
             focus: cx.focus_handle(),
             reselect: None,
             rename_after_load: false,
@@ -3708,6 +3712,17 @@ impl FolderView {
             .text_xs()
             .border_b_1()
             .border_color(p.divider)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|_, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let me = cx.entity().downgrade();
+                    let fit = crate::fluent_menu::Item::action(t!("Size all columns to fit"), crate::fluent_menu::MenuIcon::Lucide(L::MoveHorizontal), move |window, cx| {
+                        let _ = me.update(cx, |v, cx| v.fit_all_columns(window, cx));
+                    });
+                    crate::fluent_menu::show(crate::fluent_menu::Menu { quick: Vec::new(), items: vec![fit] }, window.mouse_position(), window, cx);
+                }),
+            )
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ColumnResize>, _, cx| {
                 let Some((ix, sx, sw)) = this.col_drag else { return };
                 let mut w = this.col_widths(cx);
@@ -3828,7 +3843,78 @@ impl FolderView {
 
     /// Double click on a column's resize handle: the column takes the width of its widest
     /// entry or its header, whichever is wider (the first 5,000 items are measured).
+    /// A drag over the list, `speed` px a frame from [`drag_edge_speed`] (0: away from the
+    /// edges). Near an edge the list scrolls by itself while the drag stays there, so a file
+    /// can be dropped on a folder further down a long list (the wheel doesn't turn during a
+    /// drag). The scroll runs on its own timer and stops once no drag event has come for a
+    /// moment: the drag left the list or ended.
+    fn drag_near_edge(&mut self, speed: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if speed == 0. {
+            self.drag_edge = None;
+            return;
+        }
+        let running = self.drag_edge.is_some();
+        self.drag_edge = Some((speed, Instant::now()));
+        if running || self.view_mode == ViewMode::Columns {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+                let go = this
+                    .update(cx, |v, cx| {
+                        let Some((speed, seen)) = v.drag_edge else { return false };
+                        if seen.elapsed() > std::time::Duration::from_millis(300) {
+                            v.drag_edge = None;
+                            return false;
+                        }
+                        let handle = v.scroll.0.borrow().base_handle.clone();
+                        let (off, max) = (handle.offset(), handle.max_offset());
+                        let y = (f32::from(off.y) - speed).clamp(-f32::from(max.y), 0.);
+                        if (y - f32::from(off.y)).abs() > f32::EPSILON {
+                            handle.set_offset(point(off.x, px(y)));
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn fit_column(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let mut w = self.col_widths(cx);
+        w[ix] = self.fit_width(ix, window, cx);
+        self.col_live = Some(w);
+        self.schedule_col_save(cx);
+        cx.notify();
+    }
+
+    /// Every shown column after Name fitted to its contents at once (the header's right-click
+    /// menu). Name fills the rest of the row anyway.
+    fn fit_all_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let v = self.visible_cols(cx);
+        let shown = [v.modified, v.created, v.kind, v.size, v.tags, v.git, v.sync]
+            .into_iter()
+            .chain(v.commit)
+            .chain(v.unix);
+        let mut w = self.col_widths(cx);
+        for (ix, on) in shown.enumerate() {
+            if on {
+                w[ix] = self.fit_width(ix, window, cx);
+            }
+        }
+        self.col_live = Some(w);
+        self.schedule_col_save(cx);
+        cx.notify();
+    }
+
+    /// The width column `ix` needs for its title and its widest entry, px.
+    fn fit_width(&self, ix: usize, window: &mut Window, cx: &App) -> f32 {
         let rem = f32::from(window.rem_size());
         let font = window.text_style().font();
         let measure = |s: &str, size: f32, mono: bool| -> f32 {
@@ -3867,12 +3953,8 @@ impl FolderView {
                 widest = widest.max(before + measure(&text, rem * 0.875, ix == 13));
             }
         }
-        let mut w = self.col_widths(cx);
         // the cell's padding, and a little room so the text isn't cut by a pixel
-        w[ix] = (widest + 16. + 6.).clamp(70., 1000.).round();
-        self.col_live = Some(w);
-        self.schedule_col_save(cx);
-        cx.notify();
+        (widest + 16. + 6.).clamp(70., 1000.).round()
     }
 
     /// A column header dropped on another: it takes that one's place, and the order is saved.
@@ -4595,7 +4677,17 @@ impl FolderView {
                     )
                     .relative()
                     .children(self.render_marquee(p))
+                    .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, window, cx| {
+                        // every listener hears every move: only over the list
+                        let speed = if ev.bounds.contains(&ev.event.position) {
+                            drag_edge_speed(f32::from(ev.event.position.y - ev.bounds.top()), f32::from(ev.bounds.size.height))
+                        } else {
+                            0.
+                        };
+                        this.drag_near_edge(speed, window, cx);
+                    }))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                        this.drag_edge = None;
                         if let Some(dir) = this.current_dir() {
                             this.drop_into(dir, paths, cx);
                         }
@@ -5487,5 +5579,35 @@ mod date_group_tests {
             .map(|t| super::relative_day(t.timestamp_millis(), now).0)
             .collect();
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    }
+}
+
+/// How fast a drag scrolls the list, px a frame: 0 away from the edges, faster the nearer the
+/// pointer is to the top (negative: up) or the bottom edge (positive). `y` is the pointer's
+/// distance from the list's top, `height` the list's height.
+fn drag_edge_speed(y: f32, height: f32) -> f32 {
+    // the band at each edge that scrolls, smaller on a short list so its middle still takes a drop
+    let band = (height / 5.).clamp(12., 48.);
+    const FASTEST: f32 = 18.;
+    if y < band {
+        -FASTEST * (1. - y.max(0.) / band).max(0.15)
+    } else if y > height - band {
+        FASTEST * (1. - (height - y).max(0.) / band).max(0.15)
+    } else {
+        0.
+    }
+}
+
+#[cfg(test)]
+mod drag_edge_tests {
+    #[test]
+    fn a_drag_near_an_edge_scrolls_the_list_and_the_middle_does_not() {
+        let h = 600.;
+        assert_eq!(super::drag_edge_speed(300., h), 0., "the middle");
+        assert!(super::drag_edge_speed(2., h) < 0., "the top edge scrolls up");
+        assert!(super::drag_edge_speed(598., h) > 0., "the bottom edge scrolls down");
+        assert!(super::drag_edge_speed(2., h).abs() > super::drag_edge_speed(40., h).abs(), "faster nearer the edge");
+        assert_eq!(super::drag_edge_speed(60., h), 0., "outside the band");
+        assert_eq!(super::drag_edge_speed(50., 100.), 0., "a short list keeps a middle that takes a drop");
     }
 }

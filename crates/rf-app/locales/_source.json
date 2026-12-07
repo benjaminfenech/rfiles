@@ -5633,5 +5633,9 @@
  {
   "id": "ca9979fa",
   "en": "Close duplicate tabs"
+ },
+ {
+  "id": "cd1d3726",
+  "en": "Size all columns to fit"
  }
 ]
