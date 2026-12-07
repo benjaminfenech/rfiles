@@ -90,11 +90,21 @@ impl Conflict {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Resolve {
     Replace,
     Skip,
     KeepBoth,
+    /// Kept beside the one there under this name ("Under another name…"). A name that is taken
+    /// as well, or that isn't a plain name, is numbered from there as KeepBoth numbers: never a
+    /// replace.
+    As(String),
+}
+
+/// A name that stays in the folder it's given for: not empty, no separator, not "." or "..".
+fn plain_name(name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty() && n != "." && n != ".." && !n.contains('/') && n == name
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -280,7 +290,7 @@ impl Plan {
     /// Applies the user's answers to the conflicts.
     fn resolve(&mut self, answers: &[Resolve]) {
         let conflicts = std::mem::take(&mut self.conflicts);
-        for ((c, mut job), r) in conflicts.into_iter().zip(answers.iter().copied()) {
+        for ((c, mut job), r) in conflicts.into_iter().zip(answers.iter().cloned()) {
             let r = if r == Resolve::Replace && c.mismatched() { Resolve::KeepBoth } else { r };
             match r {
                 Resolve::Skip => {}
@@ -289,8 +299,16 @@ impl Plan {
                     self.undo.push((job.src.clone(), job.dst.clone()));
                     self.jobs.push(job);
                 }
-                Resolve::KeepBoth => {
-                    let dst = self.free_name(&c.dst, c.src_dir);
+                Resolve::KeepBoth | Resolve::As(_) => {
+                    let wanted = match &r {
+                        Resolve::As(name) if plain_name(name) => Some(c.dst.with_file_name(name)),
+                        _ => None,
+                    };
+                    let dst = match wanted {
+                        Some(w) if !self.taken.contains(&key(&w)) && std::fs::symlink_metadata(&w).is_err() => w,
+                        Some(w) => self.free_name(&w, c.src_dir),
+                        None => self.free_name(&c.dst, c.src_dir),
+                    };
                     if job.op == Op::Rename || !c.src_dir {
                         self.taken.insert(key(&dst));
                         self.undo.push((job.src.clone(), dst.clone()));
@@ -1515,8 +1533,32 @@ mod tests {
 
     fn answering(r: Resolve) -> Tracker {
         let mut t = tracker();
-        t.ask = Some(Box::new(move |c| Some(vec![r; c.len()])));
+        t.ask = Some(Box::new(move |c| Some(vec![r.clone(); c.len()])));
         t
+    }
+
+    #[test]
+    fn keep_both_under_another_name() {
+        let b = base("copyas");
+        let (src, dst) = (b.join("src"), b.join("dst"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("a.txt"), b"new").unwrap();
+        std::fs::write(dst.join("a.txt"), b"old").unwrap();
+        std::fs::write(dst.join("taken.txt"), b"there").unwrap();
+        let one = || vec![src.join("a.txt")];
+        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("b.txt".into())))).unwrap();
+        assert_eq!(std::fs::read(dst.join("b.txt")).unwrap(), b"new");
+        assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"old", "the one there is kept");
+        // a name taken meanwhile: numbered from it, never replaced
+        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("taken.txt".into())))).unwrap();
+        assert_eq!(std::fs::read(dst.join("taken.txt")).unwrap(), b"there");
+        assert_eq!(std::fs::read(dst.join("taken (2).txt")).unwrap(), b"new");
+        // not a plain name: it can't leave the folder; numbered as "keep both"
+        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("../out.txt".into())))).unwrap();
+        assert!(!b.join("out.txt").exists());
+        assert_eq!(std::fs::read(dst.join("a (2).txt")).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&b);
     }
 
     fn base(name: &str) -> PathBuf {

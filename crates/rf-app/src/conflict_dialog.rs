@@ -119,13 +119,43 @@ impl ConflictView {
     }
 
     fn pick_big(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        match BIG[ix].0 {
+        match BIG[ix].0.clone() {
             Some(r) => self.all(r, window, cx),
+            None if self.list.len() == 1 => self.ask_name(window, cx),
             None => {
                 self.each = true;
                 cx.notify();
             }
         }
+    }
+
+    /// One file: kept beside the one there under a name the user types, the existing name
+    /// filled in to be changed. A name that isn't allowed or is taken is said in the box, which
+    /// stays open.
+    fn ask_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(there) = self.list.first().map(|c| c.dst.clone()) else { return };
+        let dir = there.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        let name = there.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let me = cx.entity().downgrade();
+        crate::prompt::show(
+            t!("Under another name"),
+            None,
+            Some((name, String::new())),
+            vec![
+                crate::prompt::Button::new(t!("OK"), crate::prompt::Kind::Primary, move |typed, window, cx| {
+                    let typed = typed.unwrap_or_default().trim().to_string();
+                    rf_core::rename::validate(&typed).map_err(|e| crate::i18n::td(&e.to_string()))?;
+                    if std::fs::symlink_metadata(dir.join(&typed)).is_ok() {
+                        return Err(t!("An item with this name already exists. Try another name.").to_string());
+                    }
+                    let _ = me.update(cx, |v, cx| v.answer(Some(vec![Resolve::As(typed)]), window, cx));
+                    Ok(())
+                }),
+                crate::prompt::Button::cancel(),
+            ],
+            window,
+            cx,
+        );
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -161,9 +191,10 @@ impl Drop for ConflictView {
     }
 }
 
-fn label(r: Resolve) -> &'static str {
+fn label(r: &Resolve) -> &'static str {
     match r {
-        Resolve::KeepBoth => t!("Keep both"),
+        // (given on the strip only, for one item; it isn't one of this list's choices)
+        Resolve::KeepBoth | Resolve::As(_) => t!("Keep both"),
         Resolve::Replace => t!("Replace"),
         Resolve::Skip => t!("Skip"),
     }
@@ -205,18 +236,16 @@ impl ConflictView {
                 (Some(Resolve::Replace), false) => (t!("Replace the files"), t!("The incoming files take the place of the existing ones")),
                 (Some(Resolve::Skip), true) => (t!("Skip this file"), t!("The existing one stays as it is")),
                 (Some(Resolve::Skip), false) => (t!("Skip these files"), t!("The existing ones stay as they are")),
-                (Some(Resolve::KeepBoth), true) => (t!("Keep both"), t!("The incoming file is added under a new name like \"(2)\"")),
-                (Some(Resolve::KeepBoth), false) => (t!("Keep both"), t!("The incoming files are added under new names like \"(2)\"")),
-                (None, _) => (t!("Choose for each file…"), t!("Comparing sizes and dates")),
+                (Some(Resolve::KeepBoth | Resolve::As(_)), true) => (t!("Keep both"), t!("The incoming file is added under a new name like \"(2)\"")),
+                (Some(Resolve::KeepBoth | Resolve::As(_)), false) => (t!("Keep both"), t!("The incoming files are added under new names like \"(2)\"")),
+                (None, true) => (t!("Under another name…"), t!("The incoming file is added under a name you type")),
+                (None, false) => (t!("Choose for each file…"), t!("Comparing sizes and dates")),
             }
         };
         let mut col = v_flex().px_4().gap_1();
         for (ix, (r, icon)) in BIG.iter().enumerate() {
-            // "choose for each" only makes sense for several
-            if r.is_none() && one {
-                continue;
-            }
-            let (title, desc) = text(*r);
+            // "choose for each" only makes sense for several; one file can get a name instead
+            let (title, desc) = text(r.clone());
             let on = ix == self.hl;
             col = col.child(
                 h_flex()
@@ -233,7 +262,7 @@ impl ConflictView {
                     .active(|s| s.bg(p.pressed))
                     .cursor_pointer()
                     .child(div().w(px(3.)).h(px(28.)).rounded_full().when(on, |d| d.bg(p.accent)))
-                    .child(Icon::new(*icon).size(px(20.)).text_color(if on { p.accent } else { p.text_secondary }))
+                    .child(Icon::new(if r.is_none() && one { L::PencilLine } else { *icon }).size(px(20.)).text_color(if on { p.accent } else { p.text_secondary }))
                     .child(
                         v_flex()
                             .flex_1()
@@ -241,7 +270,7 @@ impl ConflictView {
                             .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(title))
                             .child(div().text_xs().text_color(p.text_secondary).child(desc)),
                     )
-                    .when(r.is_none(), |d| d.child(Icon::new(L::ChevronRight).size(px(14.)).text_color(p.text_secondary)))
+                    .when(r.is_none() && !one, |d| d.child(Icon::new(L::ChevronRight).size(px(14.)).text_color(p.text_secondary)))
                     .on_hover(cx.listener(move |v, on: &bool, _, cx| {
                         if *on && v.hl != ix {
                             v.hl = ix;
@@ -262,7 +291,7 @@ impl ConflictView {
             let name = c.src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let (src_newer, dst_newer) = newer_flags(c);
             let options: Vec<Resolve> = if c.mismatched() { vec![Resolve::KeepBoth, Resolve::Skip] } else { vec![Resolve::KeepBoth, Resolve::Replace, Resolve::Skip] };
-            let current = self.choice[i];
+            let current = self.choice[i].clone();
             let me2 = me.clone();
             rows = rows.child(
                 h_flex()
@@ -282,14 +311,15 @@ impl ConflictView {
                             .child(side(p, t!("Incoming"), c.src_size, c.src_dir, c.src_time, src_newer))
                             .child(side(p, t!("Existing"), c.dst_size, c.dst_dir, c.dst_time, dst_newer)),
                     )
-                    .child(div().w(px(170.)).flex_shrink_0().child(select_box(SharedString::from(format!("conflict-{i}")), p, label(current), move |_| {
+                    .child(div().w(px(170.)).flex_shrink_0().child(select_box(SharedString::from(format!("conflict-{i}")), p, label(&current), move |_| {
                         options
                             .iter()
-                            .map(|&r| {
+                            .map(|r| {
                                 let me3 = me2.clone();
-                                Choice::new(label(r), r == current, move |_, cx| {
+                                let r = r.clone();
+                                Choice::new(label(&r), r == current, move |_, cx| {
                                     me3.update(cx, |v, cx| {
-                                        v.choice[i] = r;
+                                        v.choice[i] = r.clone();
                                         cx.notify();
                                     })
                                 })
