@@ -114,20 +114,27 @@ fn month_name(m: u32) -> &'static str {
     }
 }
 
-/// "Today / yesterday / this week ..." of a time.
+/// "Today / yesterday / this week / last week ..." of a time, newest first.
 fn relative_day(ms: i64, now: chrono::DateTime<chrono::Local>) -> (u32, String) {
     use chrono::{Datelike, TimeZone};
     let Some(t) = chrono::Local.timestamp_millis_opt(ms).single().filter(|_| ms > 0) else {
-        return (6, "Unknown".into());
+        return (10, "Unknown".into());
     };
-    let days = (now.date_naive() - t.date_naive()).num_days();
+    let (day, today) = (t.date_naive(), now.date_naive());
+    let days = (today - day).num_days();
+    let last_week = (today - chrono::Duration::days(7)).iso_week();
+    let (last_month_year, last_month) = if now.month() == 1 { (now.year() - 1, 12) } else { (now.year(), now.month() - 1) };
     match days {
-        d if d <= 0 => (0, "Today".into()),
-        1 => (1, "Yesterday".into()),
-        d if d < 7 && t.iso_week() == now.iso_week() => (2, "This week".into()),
-        _ if t.year() == now.year() && t.month() == now.month() => (3, "This month".into()),
-        _ if t.year() == now.year() => (4, "This year".into()),
-        _ => (5, "Older".into()),
+        d if d < 0 => (0, "In the future".into()),
+        0 => (1, "Today".into()),
+        1 => (2, "Yesterday".into()),
+        d if d < 7 && day.iso_week() == today.iso_week() => (3, "This week".into()),
+        d if d < 14 && day.iso_week() == last_week => (4, "Last week".into()),
+        _ if t.year() == now.year() && t.month() == now.month() => (5, "This month".into()),
+        _ if t.year() == last_month_year && t.month() == last_month => (6, "Last month".into()),
+        _ if t.year() == now.year() => (7, "This year".into()),
+        _ if t.year() == now.year() - 1 => (8, "Last year".into()),
+        _ => (9, "Older".into()),
     }
 }
 
@@ -5591,6 +5598,38 @@ mod same_type_tests {
         assert_eq!(same_type_key("Makefile", false), Some(String::new()));
         assert_eq!(same_type_key("photos.2024", true), None, "a folder's dot is no extension");
         assert_eq!(same_type_key("archive.tar.gz", false), Some("gz".into()));
+    }
+}
+
+#[cfg(test)]
+mod date_group_tests {
+    use chrono::TimeZone;
+
+    fn at(y: i32, m: u32, d: u32) -> chrono::DateTime<chrono::Local> {
+        chrono::Local.with_ymd_and_hms(y, m, d, 12, 0, 0).single().unwrap()
+    }
+
+    #[test]
+    fn dates_fall_into_their_groups_newest_first() {
+        // Saturday 5 December 2026
+        let now = at(2026, 12, 5);
+        let group = |t: chrono::DateTime<chrono::Local>| super::relative_day(t.timestamp_millis(), now).1;
+        assert_eq!(group(at(2026, 12, 9)), "In the future");
+        assert_eq!(group(at(2026, 12, 5)), "Today");
+        assert_eq!(group(at(2026, 12, 4)), "Yesterday");
+        assert_eq!(group(at(2026, 12, 1)), "This week", "Tuesday of the same week");
+        assert_eq!(group(at(2026, 11, 26)), "Last week");
+        assert_eq!(group(at(2026, 11, 20)), "Last month");
+        assert_eq!(group(at(2026, 6, 1)), "This year");
+        assert_eq!(group(at(2025, 3, 1)), "Last year");
+        assert_eq!(group(at(2020, 3, 1)), "Older");
+        // in January, last month is December of the year before
+        assert_eq!(super::relative_day(at(2026, 12, 20).timestamp_millis(), at(2027, 1, 20)).1, "Last month");
+        let order: Vec<u32> = [at(2026, 12, 9), at(2026, 12, 5), at(2026, 12, 4), at(2026, 12, 1), at(2026, 11, 26), at(2026, 11, 20), at(2026, 6, 1), at(2025, 3, 1), at(2020, 3, 1)]
+            .iter()
+            .map(|t| super::relative_day(t.timestamp_millis(), now).0)
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
     }
 }
 
