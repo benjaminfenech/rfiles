@@ -5601,5 +5601,9 @@
  {
   "id": "d869ffcb",
   "en": "Change case"
+ },
+ {
+  "id": "ca9979fa",
+  "en": "Close duplicate tabs"
  }
 ]
