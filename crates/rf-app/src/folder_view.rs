@@ -1383,7 +1383,8 @@ impl FolderView {
                 // order, off the UI thread); None: list the whole folder again
                 let patch = (patchable && !ch.rescan && !ch.names.is_empty())
                     .then(|| ch.names.into_iter().map(|n| rf_linux::stat_entry(&dir, &n).map(|e| (n, e))).collect::<Result<Vec<_>, _>>().ok())
-                    .flatten();
+                    .flatten()
+                    .filter(|p| !case_twins(p));
                 let _ = tx.unbounded_send(patch);
             })
             .map_err(|e| log::warn!("watch {path:?}: {e}"))
@@ -5317,6 +5318,14 @@ impl Render for FolderView {
 fn _assert_category_used(_: Category) {}
 
 /// `RFILES_TRACE_LIVE=1`: log listing and live-update timings (benchmarks).
+/// A watcher patch with two items found on disk whose names differ only in case: on a
+/// case-insensitive mount (SMB) the old spelling of a case-only rename still stats, so the
+/// patch would show the file twice. Such a patch is dropped and the folder listed again.
+fn case_twins(found: &[(String, Option<Entry>)]) -> bool {
+    let mut seen = HashSet::new();
+    found.iter().filter(|(_, e)| e.is_some()).any(|(n, _)| !seen.insert(n.to_lowercase()))
+}
+
 fn trace_live() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("RFILES_TRACE_LIVE").is_some())
