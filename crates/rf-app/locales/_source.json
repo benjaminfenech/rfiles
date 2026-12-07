@@ -5629,5 +5629,9 @@
  {
   "id": "399b3189",
   "en": "The incoming file is added under a name you type"
+ },
+ {
+  "id": "ca9979fa",
+  "en": "Close duplicate tabs"
  }
 ]
