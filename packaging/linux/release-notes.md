@@ -1,12 +1,11 @@
-More ways to rename: lowercase, kebab-case, snake_case and more from the right-click menu, a safer rename box, and columns that fit their contents with a double click.
+Install shows its progress right away, and changing only the letter case of a name now works on SMB shares.
 
-## What's new since 0.14.1
+## What's new since 0.14.2
 
-- **More letter cases.** Bulk rename → Letter case adds Sentence case, kebab-case, snake_case, camelCase and PascalCase to lowercase, UPPERCASE and Title Case. Right-click → **Change case** applies any of them at once, to one file or many. The extension is kept, and names that would clash are left alone and listed.
-- **The rename box keeps its keys.** At either end of the name, the arrows, Backspace and Delete no longer reach the folder. Before, they could select another file, go back a folder, or delete the file being renamed. Ctrl+C, V and Z with nothing selected in the box no longer act on your files either.
-- **Double-click a column's divider** in the details view to fit the column to its widest entry or its title.
+- **Install shows progress at once.** Pressing Install in Settings → About now shows "Downloading… 0%" and a progress bar straight away, instead of seeming to do nothing for a few seconds first.
+- **Case-only renames on SMB shares.** Renaming `Foo.txt` to `foo.txt` (or using Change case) on an SMB share or another case-insensitive mount no longer fails with "file already exists", and the folder no longer shows both spellings until you refresh. Each rename is checked against the share's own listing; if the new name didn't take, the file keeps its old name and you get an error.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.2 available"). From 0.7.0 or older, install by hand once as below.
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.14.3 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 

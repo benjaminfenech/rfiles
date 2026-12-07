@@ -32,6 +32,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.14.3" date="2026-12-07">
+      <description>
+        <p>
+          Install shows download progress as soon as it's pressed, and renames that only change
+          the letter case of a name now work on SMB shares and other case-insensitive mounts.
+        </p>
+      </description>
+    </release>
     <release version="0.14.2" date="2026-11-30">
       <description>
         <p>
