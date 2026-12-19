@@ -1,7 +1,9 @@
 //! rf-core: platform-independent model for rfiles (entries, sorting, filtering, navigation).
 
 pub mod entry;
+pub mod filediff;
 pub mod format;
+pub mod media_duration;
 pub mod history;
 pub mod host;
 pub mod rename;
@@ -9,11 +11,13 @@ pub mod shelf;
 pub mod sort;
 pub mod tags;
 pub mod uri;
+pub mod panecompare;
+pub mod treecompare;
 pub mod treemap;
 
 pub use entry::{Entry, EntryKind, attrs};
 pub use history::{History, Location};
-pub use sort::{SortDir, SortKey, SortSpec};
+pub use sort::{SortDir, SortKey, SortSpec, SortThen};
 
 /// Renames an unreadable settings/data file to `<name>.bozuk-<unix secs>` so a later save
 /// cannot silently destroy what the user had (they can fix and restore it). Best effort.

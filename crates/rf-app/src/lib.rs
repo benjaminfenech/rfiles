@@ -13,6 +13,7 @@ mod conflict_dialog;
 mod ctx_menu;
 mod cut_marks;
 mod file_drag;
+mod disk_dupes;
 mod disk_usage;
 mod fluent_menu;
 mod flyout;
@@ -33,7 +34,10 @@ mod places;
 mod settings;
 mod select_box;
 mod settings_view;
+mod sidebar_groups;
+mod tc_confirm;
 mod sidebar_tree;
+mod spring_load;
 mod shelf_view;
 mod status_center;
 mod tags;
@@ -44,6 +48,7 @@ mod global_keys;
 mod terminal;
 mod terminal_pane;
 mod picker;
+mod quick_jump;
 mod quick_search;
 mod recycle_view;
 mod theme;
@@ -362,6 +367,7 @@ pub fn main() {
         // the terminal pane gets every key but F4 before the app's shortcuts do
         terminal_pane::intercept(cx);
         ops::rename_keys(cx);
+        ops::tc_keys(cx);
         keymap_editor::init(cx);
         if let Some(page) = &settings_arg {
             settings_view::open_page(

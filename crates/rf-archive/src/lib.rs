@@ -1322,6 +1322,41 @@ pub fn compress(
     compress_with(sources, dest_archive, format, level, &CompressOptions::default(), progress, cancelled)
 }
 
+/// Turns `archive` into a new archive of `format` beside it (zip, 7z, tar.zst into one another), named after it (`photos.zip` ->
+/// `photos.7z`, `photos (2).7z` when that is taken: no file is ever replaced). Through a hidden folder next to it, on the same
+/// drive: everything is unpacked there, packed again, and the folder is removed however it ends (a failure, a cancel). `progress`
+/// runs from 0 to the archive's size twice over: the unpacking is its first half, the packing the second. An archive with a
+/// password fails as its extraction does: it is not converted.
+pub fn convert(
+    archive: &Path,
+    format: Format,
+    level: u32,
+    progress: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PathBuf> {
+    struct Gone(PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = archive.parent().unwrap_or(Path::new("."));
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let work = Gone(dir.join(format!(".rf-convert-{}-{stamp}", std::process::id())));
+    let mut half = |p: Progress, second: bool| {
+        let total = p.total_bytes.max(1);
+        progress(Progress { done_bytes: if second { total + p.done_bytes } else { p.done_bytes }, total_bytes: total * 2, current: p.current });
+    };
+    extract(archive, &work.0, &mut |p| half(p, false), cancelled)?;
+    let sources: Vec<PathBuf> = fs::read_dir(&work.0)?.flatten().map(|e| e.path()).collect();
+    let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (stem, _) = split_name(&name);
+    let stem = if stem.is_empty() { "Archive" } else { stem };
+    let dest = unique_path(&dir.join(format!("{stem}.{}", format.extension())), true);
+    compress_with(&sources, &dest, format, level, &CompressOptions::default(), &mut |p| half(p, true), cancelled)?;
+    Ok(dest)
+}
+
 /// [`compress`] with options. With a password zip uses AES-256 and 7z uses AES-256 plus
 /// header encryption (file names hidden); tar.zst cannot be encrypted and fails with
 /// "Bu biçim parolayı desteklemiyor".
@@ -1770,6 +1805,31 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static N: AtomicU32 = AtomicU32::new(0);
+
+    #[test]
+    fn an_archive_is_converted_beside_itself_and_nothing_is_replaced_or_left() {
+        let base = tmp("convert");
+        let src = base.join("src");
+        fs::create_dir_all(src.join("alt")).unwrap();
+        fs::write(src.join("a.txt"), b"one").unwrap();
+        fs::write(src.join("alt").join("b.txt"), b"two").unwrap();
+        let zip = base.join("photos.zip");
+        compress(&[src.join("a.txt"), src.join("alt")], &zip, Format::Zip, 5, &mut |_| {}, &|| false).unwrap();
+        fs::write(base.join("photos.7z"), b"already here").unwrap();
+        let mut last = (0, 0);
+        let made = convert(&zip, Format::SevenZ, 5, &mut |p| last = (p.done_bytes, p.total_bytes), &|| false).unwrap();
+        assert_eq!(made, base.join("photos (2).7z"), "the name that was taken is left alone");
+        assert_eq!(fs::read(base.join("photos.7z")).unwrap(), b"already here");
+        let names: Vec<String> = list(&made).unwrap().into_iter().map(|e| e.path.replace('\\', "/")).collect();
+        assert!(names.contains(&"a.txt".to_string()) && names.iter().any(|n| n.trim_end_matches('/') == "alt/b.txt"), "{names:?}");
+        assert!(last.0 >= last.1 / 2, "the progress reached the packing half: {last:?}");
+        let left = |base: &Path| fs::read_dir(base).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".rf-convert"));
+        assert!(!left(&base), "the work folder is gone");
+        // a cancel ends it with nothing new and no work folder either
+        assert!(convert(&zip, Format::TarZst, 3, &mut |_| {}, &|| true).is_err());
+        assert!(!base.join("photos.tar.zst").exists());
+        assert!(!left(&base));
+    }
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("rf-archive-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));

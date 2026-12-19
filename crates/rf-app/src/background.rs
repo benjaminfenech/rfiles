@@ -94,13 +94,30 @@ fn on_tray(e: rf_linux::tray::TrayEvent, cx: &mut App) {
     }
 }
 
-/// An operation ended: notify when it was long and rfiles is not in front.
+/// An operation ended: notify when it was long and rfiles is not in front, and give a sound when it was long, if so set.
 pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
-    if !cx.global::<crate::settings::Settings>().notify_long_ops {
+    let (notify, sound) = {
+        let s = cx.global::<crate::settings::Settings>();
+        (s.notify_long_ops, s.sound_long_ops)
+    };
+    if !notify && !sound {
         return;
     }
     let Some((title, phase, took)) = ops.read(cx).summary(id) else { return };
-    if took < NOTIFY_AFTER || app_in_front(cx) {
+    if took < NOTIFY_AFTER {
+        return;
+    }
+    let toast = notify && !app_in_front(cx);
+    // a chime as the copy ends, in front or not ("like in TeraCopy"): the desktop's own event sounds. Not with the notification,
+    // which sounds itself.
+    if sound && !toast {
+        match phase {
+            OpPhase::Done => rf_linux::sound::notify(),
+            OpPhase::Failed(_) => rf_linux::sound::error(),
+            OpPhase::Cancelled | OpPhase::Running => {}
+        }
+    }
+    if !toast {
         return;
     }
     let (head, body) = match phase {

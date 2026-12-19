@@ -3240,6 +3240,14 @@
   "en": "List view"
  },
  {
+  "id": "caeb3b61",
+  "en": "Photos view"
+ },
+ {
+  "id": "5c23ee60",
+  "en": "Quick jump"
+ },
+ {
   "id": "ffb0ff72",
   "en": "Format"
  },
@@ -5798,5 +5806,577 @@
  {
   "id": "8ca6fb2c",
   "en": "The parent folders stay to the left of it; scroll left to see them."
+ },
+ {
+  "id": "66ae2a02",
+  "en": "Select what's different"
+ },
+ {
+  "id": "5ac8ab16",
+  "en": "Not in the other pane"
+ },
+ {
+  "id": "e1ff8b89",
+  "en": "Newer than in the other pane"
+ },
+ {
+  "id": "2760b858",
+  "en": "Older than in the other pane"
+ },
+ {
+  "id": "442b6341",
+  "en": "Same date, another size"
+ },
+ {
+  "id": "89a2cd62",
+  "en": "A file in one pane, a folder in the other"
+ },
+ {
+  "id": "8ab38253",
+  "en": "Same size and date, other contents"
+ },
+ {
+  "id": "64872ca1",
+  "en": "Something inside differs from the other pane",
+  "new": true
+ },
+ {
+  "id": "4fcc19e6",
+  "en": "The folders are the same"
+ },
+ {
+  "id": "e8a46f42",
+  "en": "Different"
+ },
+ {
+  "id": "5fe9da3a",
+  "en": "Comparing subfolders…",
+  "new": true
+ },
+ {
+  "id": "d7c44fc7",
+  "en": "1 folder could not be read",
+  "new": true
+ },
+ {
+  "id": "12ca6925",
+  "en": "{n} folders could not be read",
+  "new": true
+ },
+ {
+  "id": "7e3b59e0",
+  "en": "Too many differences: not every subfolder was compared",
+  "new": true
+ },
+ {
+  "id": "2770928e",
+  "en": "The deepest folders were not compared",
+  "new": true
+ },
+ {
+  "id": "cb7f2642",
+  "en": "No files to read"
+ },
+ {
+  "id": "28356c43",
+  "en": "Every file with the same name, size and date in both panes has been compared already, or there is none.",
+  "new": true
+ },
+ {
+  "id": "8613b1db",
+  "en": "Comparing contents:"
+ },
+ {
+  "id": "255f2e29",
+  "en": "1 file could not be read"
+ },
+ {
+  "id": "634a178b",
+  "en": "{n} files could not be read"
+ },
+ {
+  "id": "faef33f3",
+  "en": "Compare panes"
+ },
+ {
+  "id": "80f083a1",
+  "en": "Compare subfolders too",
+  "new": true
+ },
+ {
+  "id": "12390aee",
+  "en": "End the comparison"
+ },
+ {
+  "id": "fffbd923",
+  "en": "Compare the panes' contents too"
+ },
+ {
+  "id": "2d55abba",
+  "en": "Toggle comparing subfolders too",
+  "new": true
+ },
+ {
+  "id": "dd005940",
+  "en": "Folders are not compared here"
+ },
+ {
+  "id": "8cd67ba6",
+  "en": "file not found"
+ },
+ {
+  "id": "153bf411",
+  "en": "These files could not be compared"
+ },
+ {
+  "id": "a62742f2",
+  "en": "The files are identical"
+ },
+ {
+  "id": "c05f9a94",
+  "en": "Same text; the files differ only in line endings or encoding"
+ },
+ {
+  "id": "9c968ca1",
+  "en": "{n} changes · +{added} −{removed} lines"
+ },
+ {
+  "id": "e11a461a",
+  "en": "Too many differences: the middle is not matched line by line"
+ },
+ {
+  "id": "cad1a616",
+  "en": "Previous change (↑)"
+ },
+ {
+  "id": "7c1589d8",
+  "en": "Next change (↓)"
+ },
+ {
+  "id": "6c6f25ae",
+  "en": "Difference at byte {at} (0x{hex})"
+ },
+ {
+  "id": "93a81dbf",
+  "en": "No other difference"
+ },
+ {
+  "id": "5303b41a",
+  "en": "First difference (↑)"
+ },
+ {
+  "id": "c501a90f",
+  "en": "Next difference (↓)"
+ },
+ {
+  "id": "a8565d31",
+  "en": "Comparing…"
+ },
+ {
+  "id": "02c8df64",
+  "en": "Back to the preview"
+ },
+ {
+  "id": "d8fd866b",
+  "en": "2 files selected"
+ },
+ {
+  "id": "d57a0a54",
+  "en": "Compare"
+ },
+ {
+  "id": "03ff358f",
+  "en": "Compare two files in the preview"
+ },
+ {
+  "id": "fb640aa2",
+  "en": "With two files selected (or one in each pane of a split tab), the preview offers to show their differences"
+ },
+ {
+  "id": "fe21e060",
+  "en": "Open a folder when a drag rests on it"
+ },
+ {
+  "id": "e7d7d1dd",
+  "en": "Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper"
+ },
+ {
+  "id": "8d77e4a7",
+  "en": "Folder groups"
+ },
+ {
+  "id": "f76c5e54",
+  "en": "Groups of folders under names of your own, under the pinned folders, and a New group button"
+ },
+ {
+  "id": "c8cf6c71",
+  "en": "Type a name."
+ },
+ {
+  "id": "e0ded510",
+  "en": "There is a group with this name already."
+ },
+ {
+  "id": "b7b3f75a",
+  "en": "New group"
+ },
+ {
+  "id": "1f8de81f",
+  "en": "Group name"
+ },
+ {
+  "id": "68981be8",
+  "en": "Are you sure?"
+ },
+ {
+  "id": "539a4916",
+  "en": "The group leaves the sidebar. The folders in it are not deleted."
+ },
+ {
+  "id": "3b250031",
+  "en": "Delete group"
+ },
+ {
+  "id": "2c0113fa",
+  "en": "New group…"
+ },
+ {
+  "id": "a90d8676",
+  "en": "Add to group"
+ },
+ {
+  "id": "28d12b38",
+  "en": "Remove from group"
+ },
+ {
+  "id": "a491822b",
+  "en": "Add the open folder to this group"
+ },
+ {
+  "id": "ea7d231a",
+  "en": "Group options"
+ },
+ {
+  "id": "e6379e41",
+  "en": "Move up"
+ },
+ {
+  "id": "2b87faa8",
+  "en": "Move down"
+ },
+ {
+  "id": "297b1af1",
+  "en": "Vertical tabs"
+ },
+ {
+  "id": "c83d52f3",
+  "en": "The tabs stand in a column down the left of the window instead of a strip across the top, as in browsers."
+ },
+ {
+  "id": "eeaa4268",
+  "en": "Collapsed tabs column"
+ },
+ {
+  "id": "f7dc8a42",
+  "en": "The tabs column at the left is a narrow strip of icons; the button at its top opens it again."
+ },
+ {
+  "id": "22ee0d28",
+  "en": "Open the tabs column"
+ },
+ {
+  "id": "2be481a3",
+  "en": "Collapse the tabs column"
+ },
+ {
+  "id": "e3ff3191",
+  "en": "Total Commander keys (F5 copy, F6 move, F7 new folder, Insert marks)",
+  "new": true
+ },
+ {
+  "id": "a9b0b499",
+  "en": "In the file list F5 and F6 copy and move the selection to the other pane (with one pane they ask for a folder), F7 makes a new folder, Insert marks the item under the cursor and moves down. Refresh with Ctrl+R; switch panes with Tab or the command palette.",
+  "new": true
+ },
+ {
+  "id": "a8e2f79c",
+  "en": "Total Commander keys ask first (F5, F6, F8)",
+  "new": true
+ },
+ {
+  "id": "dd738609",
+  "en": "Before F5 copies, F6 moves or F8 deletes, a question lists the items; for a copy or a move the target folder can be edited. OK (Enter) does it, Cancel (Esc) does not. Works while the Total Commander keys are on.",
+  "new": true
+ },
+ {
+  "id": "d4f3adbe",
+  "en": "Copy to a folder",
+  "new": true
+ },
+ {
+  "id": "5f38871b",
+  "en": "and {n} more"
+ },
+ {
+  "id": "d68f0d67",
+  "en": "Copy {items} to:",
+  "new": true
+ },
+ {
+  "id": "7f2c2a34",
+  "en": "Move"
+ },
+ {
+  "id": "8cf6d2b7",
+  "en": "Move {items} to:",
+  "new": true
+ },
+ {
+  "id": "c5ed8549",
+  "en": "Type the target folder.",
+  "new": true
+ },
+ {
+  "id": "9c11aafc",
+  "en": "Target folder",
+  "new": true
+ },
+ {
+  "id": "80ca8c14",
+  "en": "Delete {items} for good? This cannot be undone.",
+  "new": true
+ },
+ {
+  "id": "8d67a8f3",
+  "en": "Move {items} to the Trash?",
+  "new": true
+ },
+ {
+  "id": "c93d8e17",
+  "en": "Tab moves between the tabs, the sidebar and the panes",
+  "new": true
+ },
+ {
+  "id": "2ee0349d",
+  "en": "Tab and Shift+Tab go in turn to the tab bar (Left/Right pick a tab, Enter brings it forward), the sidebar (the folder tree or the places; the arrows move, Enter opens), and the left and right panes. The focused part is outlined.",
+  "new": true
+ },
+ {
+  "id": "92e29218",
+  "en": "Convert"
+ },
+ {
+  "id": "6c01d13e",
+  "en": "Converting:"
+ },
+ {
+  "id": "7b446c9a",
+  "en": "{n} file(s) could not be converted. The first: {name}: {why}"
+ },
+ {
+  "id": "6f4b09f0",
+  "en": "Play a sound when long operations finish"
+ },
+ {
+  "id": "2fdacc0b",
+  "en": "When a copy, move or compression that took longer than 10 seconds finishes, the desktop's sound plays; the error sound if it failed",
+  "new": true
+ },
+ {
+  "id": "20151bc5",
+  "en": "File list"
+ },
+ {
+  "id": "8ec4824d",
+  "en": "Tabs"
+ },
+ {
+  "id": "700560f3",
+  "en": "Address"
+ },
+ {
+  "id": "cde554d0",
+  "en": "Photos"
+ },
+ {
+  "id": "6783f996",
+  "en": "The search was stopped."
+ },
+ {
+  "id": "e631a76f",
+  "en": "One copy of each file stays: the last one can't be ticked."
+ },
+ {
+  "id": "3ffea6b1",
+  "en": "1 file changed since the search and was left alone."
+ },
+ {
+  "id": "d46f6adf",
+  "en": "{n} files changed since the search and were left alone."
+ },
+ {
+  "id": "0f663bca",
+  "en": "{items} ({size}) will be moved to the Trash. One copy of each file stays where it is.",
+  "new": true
+ },
+ {
+  "id": "790b49a5",
+  "en": "Move the copies to the Trash?",
+  "new": true
+ },
+ {
+  "id": "7d57a724",
+  "en": "Move to the Trash",
+  "new": true
+ },
+ {
+  "id": "e3862163",
+  "en": "Keep the copies in this folder"
+ },
+ {
+  "id": "5839a743",
+  "en": "Comparing sizes…"
+ },
+ {
+  "id": "e762c0da",
+  "en": "Reading the start of {n} files…"
+ },
+ {
+  "id": "43b5ba15",
+  "en": "Reading {n} files whole…"
+ },
+ {
+  "id": "65de5537",
+  "en": "Files of every size are compared (Settings › Files).",
+  "new": true
+ },
+ {
+  "id": "ca9ff05d",
+  "en": "Files under {size} are left out (Settings › Files).",
+  "new": true
+ },
+ {
+  "id": "983564f3",
+  "en": "Find files with the same content"
+ },
+ {
+  "id": "0b745a1d",
+  "en": "The files are read to compare them: on a big drive this takes a while."
+ },
+ {
+  "id": "69f1b264",
+  "en": "Find duplicates"
+ },
+ {
+  "id": "ee148dd3",
+  "en": "The copies were moved to the Trash.",
+  "new": true
+ },
+ {
+  "id": "418b9e0a",
+  "en": "No duplicates found."
+ },
+ {
+  "id": "b389baf7",
+  "en": "1 file with copies · {size} could be freed"
+ },
+ {
+  "id": "0770c823",
+  "en": "{groups} files with copies · {size} could be freed"
+ },
+ {
+  "id": "fe458544",
+  "en": "1 file could not be read (no access, or changed)",
+  "new": true
+ },
+ {
+  "id": "2c6daeba",
+  "en": "{n} files could not be read (no access, or changed)",
+  "new": true
+ },
+ {
+  "id": "b2d2014e",
+  "en": "Move {n} to the Trash ({size})",
+  "new": true
+ },
+ {
+  "id": "370108b7",
+  "en": "Keep the newest"
+ },
+ {
+  "id": "cd78da6a",
+  "en": "Keep the oldest"
+ },
+ {
+  "id": "1f01df71",
+  "en": "Search again"
+ },
+ {
+  "id": "8fae72f6",
+  "en": "{size} could be freed"
+ },
+ {
+  "id": "8578515a",
+  "en": "+1 hard link"
+ },
+ {
+  "id": "c1a4d1ca",
+  "en": "+{n} hard links"
+ },
+ {
+  "id": "740f2048",
+  "en": "Usage"
+ },
+ {
+  "id": "494e259f",
+  "en": "Duplicates"
+ },
+ {
+  "id": "fe16b2e9",
+  "en": "Smallest duplicate file"
+ },
+ {
+  "id": "9c87bfcb",
+  "en": "Disk usage's Duplicates tab does not compare files smaller than this"
+ },
+ {
+  "id": "6e253dce",
+  "en": "Any size"
+ },
+ {
+  "id": "99c309ad",
+  "en": "Quick jump: open, pinned and recent folders, or search the index…",
+  "new": true
+ },
+ {
+  "id": "f214227f",
+  "en": "The file index is still being built: showing open, pinned and recent folders",
+  "new": true
+ },
+ {
+  "id": "32aea12a",
+  "en": "Turn on the file index in Settings to search every folder",
+  "new": true
+ },
+ {
+  "id": "f1965042",
+  "en": "No matching folders or files"
+ },
+ {
+  "id": "0d5ecbfb",
+  "en": "Enter: go to the folder, or show the file in its folder  ·  Esc: close",
+  "new": true
+ },
+ {
+  "id": "d4101570",
+  "en": "Total media duration in the status bar"
+ },
+ {
+  "id": "1ed1be74",
+  "en": "Shows the combined duration in the status bar when video or audio files are selected"
+ },
+ {
+  "id": "46faa9d3",
+  "en": "Total duration"
  }
 ]

@@ -53,6 +53,8 @@ fn commands() -> Vec<Cmd> {
         cmd!("Columns view", "Ctrl+Shift+3", L::Columns3, ViewColumns),
         cmd!("Cards view", "Ctrl+Shift+4", L::LayoutList, ViewCards),
         cmd!("List view", "Ctrl+Shift+5", L::TextAlignJustify, ViewList),
+        cmd!("Quick jump", "Ctrl+G", L::FolderOpen, QuickJump),
+        cmd!("Photos view", "Ctrl+Shift+6", L::Images, ViewPhotos),
         cmd!("Zoom in", "Ctrl+=", L::ZoomIn, ZoomIn),
         cmd!("Add to shelf", "Ctrl+Shift+S", L::Inbox, AddToShelf),
         cmd!("Show/hide shelf", "", L::Inbox, ToggleShelf),
@@ -65,6 +67,10 @@ fn commands() -> Vec<Cmd> {
         cmd!("Rotate left", "", L::RotateCcw, RotateLeft),
         cmd!("Zoom out", "Ctrl+-", L::ZoomOut, ZoomOut),
         cmd!("Toggle dual pane", "Ctrl+Shift+D", L::Columns2, ToggleDualPane),
+        cmd!("Compare panes", "Shift+F2", L::GitCompareArrows, ComparePanes),
+        cmd!("Compare the panes' contents too", "", L::FileDiff, CompareContents),
+        cmd!("Select what's different", "", L::ListChecks, SelectCompareDifferences),
+        cmd!("Toggle comparing subfolders too", "", L::FolderTree, CompareSubfolders),
         cmd!("Switch pane", "F6", L::ArrowLeftRight, SwitchPane),
         cmd!("Split pane side by side", "", L::Columns2, SplitPaneSideBySide),
         cmd!("Split pane top and bottom", "", L::Rows2, SplitPaneStacked),
@@ -134,7 +140,7 @@ pub struct CommandPalette {
     _sub: Subscription,
 }
 
-fn score(label: &str, q: &str) -> Option<i32> {
+pub(crate) fn score(label: &str, q: &str) -> Option<i32> {
     if q.is_empty() {
         return Some(0);
     }

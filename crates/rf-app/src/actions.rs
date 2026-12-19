@@ -55,13 +55,29 @@ gpui_kit::actions!(
         TogglePreview,
         ToggleSidebar,
         ToggleDualPane,
+        /// The two panes' folders compared: what one lacks, what is newer, what differs (Shift+F2, as in Total Commander).
+        ComparePanes,
+        TcCopy,
+        TcMove,
+        TcNewFolder,
+        TcMark,
+        TcDelete,
+        /// The files of the same name, size and time in the two compared panes read and compared byte by byte.
+        CompareContents,
+        /// The active pane of a compared tab selects what is worth copying to the other one (missing there, newer, or not the same).
+        SelectCompareDifferences,
+        /// The subfolders of the two compared panes compared too, or no longer: a folder with something different inside is marked,
+        /// and opening it in one pane opens it in the other.
+        CompareSubfolders,
         SwitchPane,
         ToggleCommandPalette,
+        QuickJump,
         GoSettings,
         GoRecycleBin,
         ViewColumns,
         ViewCards,
         ViewList,
+        ViewPhotos,
         Undo,
         MapNetworkDrive,
         DisconnectNetworkDrive,
@@ -161,6 +177,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-3", ViewColumns, None),
         KeyBinding::new("ctrl-shift-4", ViewCards, None),
         KeyBinding::new("ctrl-shift-5", ViewList, None),
+        KeyBinding::new("ctrl-shift-6", ViewPhotos, None),
         KeyBinding::new("ctrl-z", Undo, f),
         KeyBinding::new("alt-p", TogglePreview, None),
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
@@ -170,9 +187,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-alt-c", CopyPathQuoted, f),
         KeyBinding::new("ctrl-alt-t", ToggleTheme, None),
         KeyBinding::new("ctrl-shift-d", ToggleDualPane, None),
+        KeyBinding::new("shift-f2", ComparePanes, None),
         KeyBinding::new("f6", SwitchPane, None),
         KeyBinding::new("ctrl-shift-p", ToggleCommandPalette, None),
         KeyBinding::new("f1", ToggleCommandPalette, None),
+        KeyBinding::new("ctrl-g", QuickJump, None),
         KeyBinding::new("ctrl-,", GoSettings, None),
         KeyBinding::new("ctrl-t", NewTab, None),
         KeyBinding::new("ctrl-n", NewWindow, None),
@@ -210,12 +229,13 @@ pub fn bind(cx: &mut App) {
 /// layout-specific form too.
 fn bind_layout_shifted(cx: &mut App) {
     // (virtual key, action)
-    let wanted: [(u16, Box<dyn Fn() -> Box<dyn Action>>); 6] = [
+    let wanted: [(u16, Box<dyn Fn() -> Box<dyn Action>>); 7] = [
         (0x31, Box::new(|| Box::new(ViewDetails))),
         (0x32, Box::new(|| Box::new(ViewGrid))),
         (0x33, Box::new(|| Box::new(ViewColumns))),
         (0x34, Box::new(|| Box::new(ViewCards))),
         (0x35, Box::new(|| Box::new(ViewList))),
+        (0x36, Box::new(|| Box::new(ViewPhotos))),
         (0xC0, Box::new(|| Box::new(OpenTerminal))), // VK_OEM_3 (` on US layouts)
     ];
     let mut bindings = Vec::new();

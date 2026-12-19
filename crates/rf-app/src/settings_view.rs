@@ -718,6 +718,22 @@ fn general(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<
     v.push(card(p, L::SquarePlus, t!("Always switch to the newly opened tab"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)));
     v.push(card(
         p,
+        L::PanelLeft,
+        t!("Vertical tabs"),
+        Some(t!("The tabs stand in a column down the left of the window instead of a strip across the top, as in browsers.")),
+        sw("vertical-tabs", p, s.vertical_tabs, |s, v| s.vertical_tabs = v),
+    ));
+    if s.vertical_tabs {
+        v.push(card(
+            p,
+            L::PanelLeftClose,
+            t!("Collapsed tabs column"),
+            Some(t!("The tabs column at the left is a narrow strip of icons; the button at its top opens it again.")),
+            sw("vertical-tabs-collapsed", p, s.vertical_tabs_collapsed, |s, v| s.vertical_tabs_collapsed = v),
+        ));
+    }
+    v.push(card(
+        p,
         L::ArrowRight,
         t!("New tabs open beside the current one"),
         Some(t!("A folder opened in a new tab, Ctrl+T and the plus button: the tab goes right after the one in front, not to the end")),
@@ -1119,9 +1135,24 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(p, L::PanelTop, t!("Show toolbar"), Some("Ctrl+Shift+B"), sw("toolbar", p, s.show_toolbar, |s, v| s.show_toolbar = v)));
     v.push(card(p, L::PanelBottom, t!("Show status bar"), None, sw("statusbar", p, s.show_statusbar, |s, v| s.show_statusbar = v)));
+    v.push(card(
+        p,
+        L::Clock,
+        t!("Total media duration in the status bar"),
+        Some(t!("Shows the combined duration in the status bar when video or audio files are selected")),
+        sw("statusbar-media-duration", p, s.statusbar_media_duration, |s, v| s.statusbar_media_duration = v),
+    ));
     v.push(card(p, L::PanelRight, t!("Preview pane"), Some("Alt+P"), sw("preview", p, s.preview_open, |s, v| s.preview_open = v)));
+    v.push(card(
+        p,
+        L::FileDiff,
+        t!("Compare two files in the preview"),
+        Some(t!("With two files selected (or one in each pane of a split tab), the preview offers to show their differences")),
+        sw("preview-compare", p, s.preview_compare, |s, v| s.preview_compare = v),
+    ));
     let hidden = s.sidebar_hidden.clone();
     let tree = s.sidebar_tree;
+    let groups_on = s.sidebar_groups_on;
     let recent = s.sidebar_recent;
     let pp = *p;
     v.push(expander(
@@ -1167,6 +1198,9 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 })),
                 sub(&pp, t!("Folder tree"), Some(t!("Pinned folders and drives open into their subfolders")), switch("sb-tree", &pp, tree, move |_, cx| {
                     settings::update(cx, |s| s.sidebar_tree = !tree)
+                })),
+                sub(&pp, t!("Folder groups"), Some(t!("Groups of folders under names of your own, under the pinned folders, and a New group button")), switch("sb-groups", &pp, groups_on, move |_, cx| {
+                    settings::update(cx, |s| s.sidebar_groups_on = !groups_on)
                 })),
             ]
         },
@@ -1438,6 +1472,38 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(p, L::TriangleAlert, t!("Warn when the extension changes"), None, sw("ext-warn", p, s.warn_extension_change, |s, v| s.warn_extension_change = v)));
     v.push(card(p, L::MousePointer, t!("Select on hover"), None, sw("hover-sel", p, s.select_on_hover, |s, v| s.select_on_hover = v)));
+    // (Total Commander's function keys in the file list, off by default)
+    v.push(card(
+        p,
+        L::Keyboard,
+        t!("Total Commander keys (F5 copy, F6 move, F7 new folder, Insert marks)"),
+        Some(t!("In the file list F5 and F6 copy and move the selection to the other pane (with one pane they ask for a folder), F7 makes a new folder, Insert marks the item under the cursor and moves down. Refresh with Ctrl+R; switch panes with Tab or the command palette.")),
+        sw("tc-keys", p, s.tc_keys, |s, v| s.tc_keys = v),
+    ));
+    v.push(card(
+        p,
+        L::Keyboard,
+        t!("Tab moves between the tabs, the sidebar and the panes"),
+        Some(t!("Tab and Shift+Tab go in turn to the tab bar (Left/Right pick a tab, Enter brings it forward), the sidebar (the folder tree or the places; the arrows move, Enter opens), and the left and right panes. The focused part is outlined.")),
+        sw("tab-focus-cycle", p, s.tab_focus_cycle, |s, v| s.tab_focus_cycle = v),
+    ));
+    if s.tc_keys {
+        // (F5, F6 and F8 ask first, as Total Commander does; off by default)
+        v.push(card(
+            p,
+            L::ListChecks,
+            t!("Total Commander keys ask first (F5, F6, F8)"),
+            Some(t!("Before F5 copies, F6 moves or F8 deletes, a question lists the items; for a copy or a move the target folder can be edited. OK (Enter) does it, Cancel (Esc) does not. Works while the Total Commander keys are on.")),
+            sw("tc-confirm-ops", p, s.tc_confirm_ops, |s, v| s.tc_confirm_ops = v),
+        ));
+    }
+    v.push(card(
+        p,
+        L::Move,
+        t!("Open a folder when a drag rests on it"),
+        Some(t!("Holding files over a folder (in the list, the sidebar, the tree or the address bar) for a moment opens it, so the drop can go deeper")),
+        sw("spring-folders", p, s.spring_folders, |s, v| s.spring_folders = v),
+    ));
     v.push(card(p, L::ArrowUp, t!("Double-click empty space to go up a folder"), None, sw("dbl-up", p, s.double_click_up, |s, v| s.double_click_up = v)));
     // (Total Commander's ".." row, off by default)
     v.push(card(
@@ -1519,6 +1585,19 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         t!("Show size on disk for folders"),
         Some(t!("The Size column shows folders by the space they take on disk (rounded up to whole clusters) instead of the sum of their file sizes; sorting follows it")),
         sw("folder-on-disk", p, s.folder_size_on_disk, |s, v| s.folder_size_on_disk = v),
+    ));
+    v.push(card(
+        p,
+        L::Copy,
+        t!("Smallest duplicate file"),
+        Some(t!("Disk usage's Duplicates tab does not compare files smaller than this")),
+        dropdown(
+            "dupes-min",
+            p,
+            s.duplicates_min_mb,
+            std::iter::once((0, t!("Any size").to_string())).chain([1u32, 10, 100, 1024].into_iter().map(|m| (m, rf_core::format::size(m as u64 * 1024 * 1024)))).collect(),
+            |s, v| s.duplicates_min_mb = v,
+        ),
     ));
 
     // Files' folder aliases: "@name" in the address box
@@ -2037,6 +2116,13 @@ fn advanced(p: &Palette, s: &Settings) -> Vec<AnyElement> {
             t!("Notify when long operations finish"),
             Some(t!("When copying, moving or compressing took over 10 seconds and rfiles isn't in front")),
             sw("notify-ops", p, s.notify_long_ops, |s, v| s.notify_long_ops = v),
+        ),
+        card(
+            p,
+            L::Volume2,
+            t!("Play a sound when long operations finish"),
+            Some(t!("When a copy, move or compression that took longer than 10 seconds finishes, the desktop's sound plays; the error sound if it failed")),
+            sw("sound-ops", p, s.sound_long_ops, |s, v| s.sound_long_ops = v),
         ),
         card(
             p,

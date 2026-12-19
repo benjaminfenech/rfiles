@@ -1,9 +1,11 @@
 //! Disk usage page (Location::DiskUsage): where the space under a folder or drive goes.
 //! The walk is [`rf_linux::diskusage`] (below-normal priority, closing the tab stops it); this
 //! file draws the result: the current folder's children as a list, biggest first, and as a
-//! squarified treemap (folders show their own children inside them, one level deep).
+//! squarified treemap (folders show their own children inside them, one level deep). A second tab finds duplicate files under the
+//! folder shown (`disk_dupes`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::{Icon, h_flex, v_flex};
@@ -39,6 +41,13 @@ pub enum DiskEvent {
 
 impl EventEmitter<DiskEvent> for DiskUsageView {}
 
+/// The page's two tabs: where the space goes, and the files that are there twice.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Usage,
+    Duplicates,
+}
+
 /// One drawn rectangle of the treemap.
 struct Cell {
     id: u32,
@@ -53,7 +62,11 @@ pub struct DiskUsageView {
     scan: Option<DiskScan>,
     /// (entries, bytes) while walking.
     progress: (u64, u64),
-    tree: Option<DiskTree>,
+    /// (shared: the Duplicates tab's search reads it on its own thread)
+    tree: Option<Arc<DiskTree>>,
+    tab: Tab,
+    dupes: Option<Entity<crate::disk_dupes::DupesView>>,
+    _dupes_sub: Option<Subscription>,
     cur: u32,
     metric: Metric,
     /// Children of `cur`, biggest first.
@@ -74,6 +87,9 @@ impl DiskUsageView {
             root,
             progress: (0, 0),
             tree: None,
+            tab: Tab::Usage,
+            dupes: None,
+            _dupes_sub: None,
             cur: 0,
             metric: Metric::Logical,
             kids: Vec::new(),
@@ -101,7 +117,7 @@ impl DiskUsageView {
                     let Some(scan) = &v.scan else { return true };
                     v.progress = scan.progress();
                     if let Some(t) = scan.take() {
-                        v.tree = Some(t);
+                        v.tree = Some(Arc::new(t));
                         v.scan = None;
                         v.cur = 0;
                         v.refresh_kids();
@@ -118,6 +134,25 @@ impl DiskUsageView {
                 }
             }
         }));
+    }
+
+    /// What the Duplicates tab searches: the tree, the folder shown, and its path.
+    pub(crate) fn search_target(&self) -> Option<(Arc<DiskTree>, u32, PathBuf)> {
+        let t = self.tree.as_ref()?;
+        Some((t.clone(), self.cur, t.path(self.cur)))
+    }
+
+    fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if tab == Tab::Duplicates && self.dupes.is_none() {
+            let me = cx.entity().downgrade();
+            let view = cx.new(|_| crate::disk_dupes::DupesView::new(me));
+            self._dupes_sub = Some(cx.subscribe(&view, |_, _, ev: &DiskEvent, cx| match ev {
+                DiskEvent::ShowInFolder(p) => cx.emit(DiskEvent::ShowInFolder(p.clone())),
+            }));
+            self.dupes = Some(view);
+        }
+        self.tab = tab;
+        cx.notify();
     }
 
     fn refresh_kids(&mut self) {
@@ -324,6 +359,28 @@ impl Render for DiskUsageView {
             format::size(t.weight(cur, metric)),
             format!("{} {}", count(t.files(cur) as u64), t!("files"))
         );
+        let tab = self.tab;
+        let tab_seg = |id: &'static str, label: &'static str, which: Tab| {
+            let on = tab == which;
+            div()
+                .id(id)
+                .px_2()
+                .py_0p5()
+                .rounded(theme::RADIUS_SM)
+                .text_xs()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.selection).text_color(p.text))
+                .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+                .on_click(cx.listener(move |v, _, _, cx| v.set_tab(which, cx)))
+                .child(label)
+        };
+        let tabs = h_flex()
+            .gap_0p5()
+            .p_0p5()
+            .rounded(theme::RADIUS_SM)
+            .bg(p.pressed)
+            .child(tab_seg("t-usage", t!("Usage"), Tab::Usage))
+            .child(tab_seg("t-dupes", t!("Duplicates"), Tab::Duplicates));
         let header = h_flex()
             .px_3()
             .py_2()
@@ -334,7 +391,8 @@ impl Render for DiskUsageView {
             .child(up_btn)
             .child(div().flex_1().min_w_0().child(path_row))
             .child(div().text_xs().text_color(p.text_secondary).whitespace_nowrap().child(summary))
-            .child(
+            .child(tabs)
+            .when(tab == Tab::Usage, |d| d.child(
                 h_flex()
                     .gap_0p5()
                     .p_0p5()
@@ -342,7 +400,13 @@ impl Render for DiskUsageView {
                     .bg(p.pressed)
                     .child(seg("m-logical", t!("Size"), Metric::Logical))
                     .child(seg("m-disk", t!("Size on disk"), Metric::OnDisk)),
-            );
+            ));
+        // the Duplicates tab: the same header (its path is the folder searched), the tab's own view below
+        if tab == Tab::Duplicates
+            && let Some(d) = self.dupes.clone()
+        {
+            return v_flex().size_full().child(header).child(div().flex_1().min_h_0().child(d)).into_any_element();
+        }
 
         // ---- list
         let mut list = v_flex().id("du-list").flex_1().min_h_0().overflow_y_scroll().p_1();

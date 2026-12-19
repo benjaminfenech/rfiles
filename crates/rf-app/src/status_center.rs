@@ -500,6 +500,21 @@ pub fn extract_to(cx: &mut App, archives: Vec<std::path::PathBuf>, to: ExtractTo
 
 /// Asks for a folder (the desktop's folder dialog) and extracts the archives there: one
 /// archive as is, several each the "smart" way (its own folder, unless it already is one).
+/// Asks for a folder (the desktop's folder chooser) and copies the items there: F5 of Total Commander's keys in a tab with one
+/// pane.
+pub fn copy_pick(cx: &mut App, sources: Vec<std::path::PathBuf>) {
+    let (tx, rx) = futures::channel::oneshot::channel::<Option<std::path::PathBuf>>();
+    let title = t!("Copy to a folder").to_string();
+    rf_linux::sta::run(move |owner| {
+        let _ = tx.send(rf_linux::dialogs::pick(owner, &title, rf_linux::dialogs::Pick::Folder));
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Some(dest)) = rx.await else { return };
+        cx.update(|cx| transfer(cx, Transfer::Copy, sources, dest));
+    })
+    .detach();
+}
+
 /// Asks for a folder (the desktop's folder chooser) and moves the items there.
 pub fn move_pick(cx: &mut App, sources: Vec<std::path::PathBuf>) {
     let (tx, rx) = futures::channel::oneshot::channel::<Option<std::path::PathBuf>>();
@@ -659,6 +674,44 @@ pub fn compress_level(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std:
             Ok(_) => Ok(true),
             Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
             Err(e) => Err(e),
+        }
+    });
+}
+
+/// Archives into another archive format, each beside itself (`rf_archive::convert`). One after another in one Status Center entry;
+/// the files that could not be converted are said at the end.
+pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_archive::Format) {
+    let title = format!("{} {} → {}", t!("Converting:"), crate::i18n::items(sources.len()), format.extension());
+    start(cx, title, move |t| {
+        let cancel = t.cancel.clone();
+        let mut failed: Vec<(String, String)> = Vec::new();
+        let n = sources.len() as u64;
+        for (i, source) in sources.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            let i = i as u64;
+            // (each archive is its share of the bar)
+            let mut prog = |p: rf_archive::Progress| {
+                let total = p.total_bytes.max(1);
+                let done = ((i * 1000 + p.done_bytes.min(total) * 1000 / total) / n.max(1)) as u32;
+                (t.on_progress)(1000, done, Some(p.current));
+            };
+            match rf_archive::convert(source, format, 5, &mut prog, &|| cancel.load(Ordering::Relaxed)) {
+                Ok(_) => {}
+                Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => return Ok(false),
+                Err(e) => {
+                    log::warn!("convert to {}: {}: {e:#}", format.extension(), source.display());
+                    failed.push((rf_core::history::display_name(source), format!("{e:#}")));
+                }
+            }
+        }
+        match failed.first() {
+            Some((name, why)) => anyhow::bail!(
+                "{}",
+                t!("{n} file(s) could not be converted. The first: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
+            ),
+            None => Ok(true),
         }
     });
 }

@@ -204,6 +204,10 @@ impl FolderView {
             let d = target_dir.clone();
             v.push(Item::action(t!("Pin to sidebar"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
         }
+        // the sidebar's folder groups, while they are on: Add to group, Remove from group
+        if single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
+            v.extend(crate::sidebar_groups::menu_items(&target_dir, cx));
+        }
         if single_dir && crate::archive_view::split(&target_dir).is_none() {
             let d = target_dir.clone();
             let label = match crate::aliases::name_of(&d) {
@@ -299,6 +303,13 @@ impl FolderView {
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p) && crate::archive_view::split_inside(p).is_none()) {
             v.push(Item::sub(t!("Extract"), icon(L::FolderOutput), extract_items(items)));
         }
+        // archives: into another archive format, each beside itself
+        if mp.compress && items.iter().all(|p| crate::archive_view::split_inside(p).is_none()) {
+            let targets = archive_convert_targets(items);
+            if !targets.is_empty() {
+                v.push(Item::sub(t!("Convert"), icon(L::Replace), archive_convert_menu(items, &targets)));
+            }
+        }
         if mp.tags {
             v.push(Item::sub(t!("Tags"), icon(L::Tag), tag_items(me, items, cx)));
         }
@@ -386,6 +397,10 @@ impl FolderView {
             v.push(Item::action(label, icon(L::ChevronsDownUp), act(me, |v, _, cx| v.toggle_all_groups(cx))).hint("Ctrl+Shift+G"));
         }
         v.push(Item::action(t!("Refresh"), icon(L::RotateCw), act(me, |v, _, cx| v.refresh(cx))).hint("Ctrl+R"));
+        // a compared split tab (Shift+F2): what is worth copying to the other pane
+        if self.is_compared() {
+            v.push(Item::action(t!("Select what's different"), icon(L::ListChecks), act(me, |v, _, cx| v.select_compare_differences(cx))));
+        }
         v.push(Item::Separator);
         let fallback = Rc::new(own_new_items(me));
         v.push(Item::Sub { label: t!("New").into(), icon: icon(L::CirclePlus), items: Sub::Pending { key: "new", fallback: Some(fallback) } });
@@ -451,6 +466,7 @@ fn layout_items(me: &Me, mode: ViewMode, style: crate::folder_view::GridStyle) -
     vec![
         layout(t!("Details"), L::List, ViewMode::Details, GridStyle::Tiles, "Ctrl+Shift+1"),
         layout(t!("List"), L::TextAlignJustify, ViewMode::Grid, GridStyle::List, "Ctrl+Shift+5"),
+        layout(t!("Photos"), L::Images, ViewMode::Grid, GridStyle::Photos, "Ctrl+Shift+6"),
         layout(t!("Cards"), L::LayoutList, ViewMode::Grid, GridStyle::Cards, "Ctrl+Shift+4"),
         layout(t!("Grid"), L::LayoutGrid, ViewMode::Grid, GridStyle::Tiles, "Ctrl+Shift+2"),
         layout(t!("Columns"), L::Columns3, ViewMode::Columns, GridStyle::Tiles, "Ctrl+Shift+3"),
@@ -962,6 +978,48 @@ fn move_targets<'a>(shown: impl Iterator<Item = &'a str>, selected: &[PathBuf]) 
     let mut names: Vec<&str> = shown.filter(|n| !picked.contains(std::ffi::OsStr::new(n))).collect();
     names.sort_by(|a, b| rf_core::sort::natural_cmp(&a.to_lowercase(), &b.to_lowercase()));
     names.into_iter().take(MOVE_TO_MAX).map(str::to_string).collect()
+}
+
+/// The archive formats a selection of archives can be turned into: zip, 7z and tar.zst, less the one every item already is. Empty
+/// when an item is no archive rfiles reads (told by the name).
+fn archive_convert_targets(items: &[PathBuf]) -> Vec<rf_archive::Format> {
+    use rf_archive::Format;
+    if items.is_empty() || !items.iter().all(|p| crate::archive_view::is_browsable(p)) {
+        return Vec::new();
+    }
+    let is = |p: &PathBuf, f: Format| p.to_string_lossy().to_lowercase().ends_with(&format!(".{}", f.extension()));
+    [Format::Zip, Format::SevenZ, Format::TarZst].into_iter().filter(|&f| !items.iter().all(|p| is(p, f))).collect()
+}
+
+fn archive_convert_menu(items: &[PathBuf], targets: &[rf_archive::Format]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            let label = match format {
+                rf_archive::Format::Zip => "ZIP".to_string(),
+                other => other.extension().to_string(),
+            };
+            Item::action(label, icon(L::FileArchive), move |_, cx| crate::status_center::convert_archives(cx, items.clone(), format))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod archive_convert_tests {
+    use super::archive_convert_targets;
+    use rf_archive::Format;
+    use std::path::PathBuf;
+
+    #[test]
+    fn archives_are_offered_the_other_archive_formats() {
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(archive_convert_targets(&[p("a.zip")]), [Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.RAR"), p("b.tar.gz")]), [Format::Zip, Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.zip"), p("b.7z")]), [Format::Zip, Format::SevenZ, Format::TarZst], "a mixed selection");
+        assert!(archive_convert_targets(&[p("a.zip"), p("b.txt")]).is_empty(), "not all archives");
+        assert!(archive_convert_targets(&[]).is_empty());
+    }
 }
 
 #[cfg(test)]

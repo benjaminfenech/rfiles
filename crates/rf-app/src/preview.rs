@@ -48,6 +48,11 @@ pub struct Preview {
     _archive_task: Option<Task<()>>,
     changed_at: std::time::Instant,
     _hold_task: Option<Task<()>>,
+    /// Two files selected in the list, or one in each pane of a split tab: the upper (or left pane's) one first.
+    pair: Option<(PathBuf, PathBuf)>,
+    /// Their diff, shown in place of one file's preview once "Compare" is pressed. It is never made unasked: two files that have
+    /// nothing to do with each other would fill the pane with red and green. It goes when the selection changes.
+    diff: Option<((PathBuf, PathBuf), Entity<crate::look::viewers::compare::CompareView>)>,
 }
 
 /// How long the previous thumbnail may stand in for one that is still loading.
@@ -133,6 +138,8 @@ impl Preview {
             _archive_task: None,
             changed_at: std::time::Instant::now(),
             _hold_task: None,
+            pair: None,
+            diff: None,
         }
     }
 
@@ -254,6 +261,59 @@ impl Preview {
             self.set_target(None, cx);
             cx.notify();
         }
+    }
+
+    /// The two files selected in the list, or none. A diff that was asked for stays only while the same two are.
+    pub fn set_pair(&mut self, pair: Option<(PathBuf, PathBuf)>, cx: &mut Context<Self>) {
+        // only with the setting on (off by default): the bar would come up for any two files
+        let pair = pair.filter(|_| cx.global::<crate::settings::Settings>().preview_compare);
+        if self.pair == pair {
+            return;
+        }
+        if self.diff.as_ref().is_some_and(|(shown, _)| Some(shown) != pair.as_ref()) {
+            self.diff = None;
+        }
+        self.pair = pair;
+        cx.notify();
+    }
+
+    /// "2 files selected · Compare", or the two names and "Back to the preview" while their diff is shown.
+    fn pair_bar(&self, pair: (PathBuf, PathBuf), shown: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let name = |x: &std::path::Path| x.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (label, words) =
+            if shown { (format!("{}  ↔  {}", name(&pair.0), name(&pair.1)), t!("Back to the preview")) } else { (t!("2 files selected").to_string(), t!("Compare")) };
+        h_flex()
+            .w_full()
+            .flex_shrink_0()
+            .h(px(PAIR_BAR_H))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .border_b_1()
+            .border_color(p.divider)
+            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_sm().text_color(p.text_secondary).child(label))
+            .child(
+                div()
+                    .id("pair-compare")
+                    .flex_shrink_0()
+                    .px_3()
+                    .py_1()
+                    .rounded(theme::RADIUS_SM)
+                    .bg(p.hover)
+                    .hover(|s| s.bg(p.pressed))
+                    .cursor_pointer()
+                    .text_sm()
+                    .child(words)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.diff.take().is_none() {
+                            let (left, right) = pair.clone();
+                            let view = cx.new(|cx| crate::look::viewers::compare::CompareView::new(left, right, cx));
+                            this.diff = Some((pair.clone(), view));
+                        }
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
     }
 
     /// Called by the workspace whenever the focused item may have changed.
@@ -461,8 +521,30 @@ fn prop_row(p: &Palette, k: &'static str, v: String) -> impl IntoElement {
         .child(div().flex_1().min_w_0().overflow_hidden().child(v))
 }
 
+/// The height of the bar over the pane while two files are selected.
+const PAIR_BAR_H: f32 = 36.;
+
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // two files selected: a bar over the pane offers their diff; Quick Look's pane is never given a pair
+        let Some(pair) = self.pair.clone() else { return self.render_pane(window, cx) };
+        let p = Palette::for_window(window);
+        let diff = self.diff.as_ref().map(|(_, v)| v.clone());
+        let body = match diff.clone() {
+            Some(v) => v.into_any_element(),
+            None => self.render_pane(window, cx),
+        };
+        v_flex()
+            .size_full()
+            .child(self.pair_bar(pair, diff.is_some(), &p, cx))
+            .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
+    }
+}
+
+impl Preview {
+    /// The pane as it is for one item (what `render` shows under the bar of a pair).
+    fn render_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Palette::for_window(window);
         let mut col = v_flex().id("preview").size_full().p_3().gap_3().overflow_y_scroll();
         let Some((path, e)) = self.target.clone() else {

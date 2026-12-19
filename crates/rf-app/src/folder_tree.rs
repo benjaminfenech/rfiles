@@ -164,7 +164,7 @@ impl FolderView {
                 return None;
             }
             let mut v: Vec<u32> = self.tree.range.get(&path)?.clone().filter(|&i| self.filter.accepts(&self.entries[i as usize])).collect();
-            self.sort.sort_indices(&self.entries, &mut v);
+            self.sort.sort_indices_then(&self.sort_then, &self.entries, &mut v);
             Some(v)
         };
         let (v, r, row_of) = splice(&visible, &rows, &mut kids_of);

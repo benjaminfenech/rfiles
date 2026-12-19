@@ -332,6 +332,11 @@ impl FolderView {
             );
             return;
         }
+        // Total Commander's question (Settings → `tc_confirm_ops`) stands in for the app's own: the items listed, and where they go
+        if self.tc_on && cx.global::<crate::settings::Settings>().tc_confirm_ops {
+            crate::tc_confirm::show_delete(paths, permanent, window, cx);
+            return;
+        }
         let ask = match cx.global::<crate::settings::Settings>().confirm_delete {
             DeletePref::Always => true,
             DeletePref::PermanentOnly => permanent,
@@ -614,7 +619,11 @@ impl FolderView {
                     match rx.await {
                         Ok(Ok(true)) => {
                             crate::undo::push(crate::undo::UndoOp::Renamed { from: from.clone(), to: to.clone() });
-                            let _ = cx.update(|cx| crate::tags::update(cx, |t| t.moved(&from, &to)));
+                            let _ = cx.update(|cx| {
+                                crate::tags::update(cx, |t| t.moved(&from, &to));
+                                // (a folder of the sidebar's groups follows its new name)
+                                crate::sidebar_groups::follow(cx, &from, Some(&to));
+                            });
                         }
                         other => {
                             if let Ok(Err(e)) = other {
@@ -906,6 +915,43 @@ mod name_tests {
     }
 }
 
+/// The Total Commander key `key` is, pressed alone (Settings → "tc_keys"): F5, F6, F7, F8 or Insert. With a modifier they keep their
+/// own bindings (Shift+F5, Ctrl+Insert's copy, Shift+Insert's paste).
+pub(crate) fn tc_key(key: &Keystroke) -> Option<Box<dyn Action>> {
+    let m = &key.modifiers;
+    if m.control || m.alt || m.shift || m.platform {
+        return None;
+    }
+    Some(match key.key.as_str() {
+        "f5" => Box::new(crate::actions::TcCopy),
+        "f6" => Box::new(crate::actions::TcMove),
+        "f7" => Box::new(crate::actions::TcNewFolder),
+        "insert" => Box::new(crate::actions::TcMark),
+        "f8" => Box::new(crate::actions::TcDelete),
+        _ => return None,
+    })
+}
+
+/// Settings → "tc_keys": F5, F6, F7 and Insert of Total Commander, taken before the bindings (F5 is Refresh, F6 the pane switch)
+/// only while the setting is on and the file list itself has the keyboard (not a rename box or a shortcut being recorded); off,
+/// nothing changes.
+pub fn tc_keys(cx: &mut App) {
+    cx.intercept_keystrokes(|ev, window, cx| {
+        if !cx.global::<crate::settings::Settings>().tc_keys {
+            return;
+        }
+        let Some(action) = tc_key(&ev.keystroke) else { return };
+        let ctx = &ev.context_stack;
+        let in_list = ctx.last().is_some_and(|c| c.contains(crate::actions::FOLDER_CTX));
+        if !in_list || ctx.iter().any(|c| c.contains("RenameBox")) || crate::keymap_editor::capturing(cx).is_some() {
+            return;
+        }
+        window.dispatch_action(action, cx);
+        cx.stop_propagation();
+    })
+    .detach();
+}
+
 /// Tab and Shift+Tab in a rename box rename the next or previous item. Taken before the
 /// window's own Tab handling (which would move the focus out of the box).
 pub fn rename_keys(cx: &mut App) {
@@ -919,4 +965,26 @@ pub fn rename_keys(cx: &mut App) {
         cx.stop_propagation();
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tc_key_tests {
+    use super::tc_key;
+    use gpui_kit::Keystroke;
+
+    #[test]
+    fn only_the_bare_keys_are_total_commanders() {
+        let k = |s: &'static str| tc_key(&Keystroke::parse(s).unwrap()).map(|a| a.name().to_string());
+        assert_eq!(k("f5"), Some(String::from("rfiles::TcCopy")));
+        assert_eq!(k("f6"), Some(String::from("rfiles::TcMove")));
+        assert_eq!(k("f7"), Some(String::from("rfiles::TcNewFolder")));
+        assert_eq!(k("f8"), Some(String::from("rfiles::TcDelete")));
+        assert_eq!(k("insert"), Some(String::from("rfiles::TcMark")));
+        // the chords keep their own bindings: Shift+F5, Ctrl+Insert's copy, Shift+Insert's paste
+        assert_eq!(k("shift-f5"), None);
+        assert_eq!(k("ctrl-insert"), None);
+        assert_eq!(k("shift-insert"), None);
+        assert_eq!(k("alt-f7"), None);
+        assert_eq!(k("f9"), None);
+    }
 }

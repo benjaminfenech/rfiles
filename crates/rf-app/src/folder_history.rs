@@ -172,6 +172,11 @@ pub fn listed(n: usize, pins: &[PathBuf]) -> Option<Vec<PathBuf>> {
     Some(st.listed.clone())
 }
 
+/// The folders visited last, most recent first, at most `n` (Quick jump's recent folders; the sidebar's list is [`listed`]).
+pub fn recent(n: usize) -> Vec<PathBuf> {
+    STORE.lock().visits.iter().take(n).map(|v| v.path.clone()).collect()
+}
+
 pub fn is_listed(p: &Path) -> bool {
     STORE.lock().listed.iter().any(|l| l == p)
 }

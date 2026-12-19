@@ -325,6 +325,17 @@ pub struct SessionTabMark {
     pub name: String,
 }
 
+/// A group of folders in the sidebar (`Settings::sidebar_groups`): its name, its folders in the user's order, and whether it is folded
+/// shut with a click on its heading. Groups are told apart by their names, which are kept unique (`sidebar_groups::checked_name`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SidebarGroup {
+    pub name: String,
+    pub folders: Vec<std::path::PathBuf>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -339,6 +350,9 @@ pub struct Settings {
     pub columns_from_folder: bool,
     pub show_hidden: bool,
     pub preview_open: bool,
+    /// With two files selected (or one in each pane of a split tab) the preview pane offers to show their diff. Off: the bar would
+    /// come up for any two files, most of which are not two versions of one file.
+    pub preview_compare: bool,
     pub sidebar_open: bool,
     /// The sidebar as a narrow strip of icons (drag it narrow to get there).
     pub sidebar_rail: bool,
@@ -352,6 +366,12 @@ pub struct Settings {
     pub sidebar_folded: Vec<String>,
     /// Pinned folders and drives open into their subfolders in the sidebar.
     pub sidebar_tree: bool,
+    /// Groups of folders in the sidebar under names of the user's own, under the pinned folders, as OneCommander has them
+    /// (`crate::sidebar_groups`). Shown while `sidebar_groups_on` is; kept when it is switched off. The pins stay a list of their own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_groups: Vec<SidebarGroup>,
+    /// The sidebar's folder groups and their New group button (Settings › Appearance › Sidebar sections; off by default).
+    pub sidebar_groups_on: bool,
     /// How many folders the sidebar's "Recent folders" section lists, the last visited ones, under the pins; 0, the
     /// default: no such section.
     pub sidebar_recent: usize,
@@ -381,6 +401,11 @@ pub struct Settings {
     pub show_perf_info: bool,
     /// A notification when a long operation finishes while rfiles is not in front.
     pub notify_long_ops: bool,
+    /// A sound when a copy, move or other long operation ends (off; "like in TeraCopy"): the desktop's own event sounds.
+    pub sound_long_ops: bool,
+    /// Disk usage's Duplicates tab leaves out files under this many MB (0: every file that is not empty). 1 MB by default: small
+    /// files are many, take long to compare and free little.
+    pub duplicates_min_mb: u32,
     /// Newer releases (GitHub Releases) are looked for in the background (never installed
     /// without asking).
     pub auto_update: bool,
@@ -415,6 +440,14 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Switch to tabs opened with Ctrl+click / middle click / "Open in new tab".
     pub focus_new_tab: bool,
+    /// The tabs stand in a column down the left of the window instead of a strip across the top, as browsers' vertical tabs.
+    /// Off by default.
+    pub vertical_tabs: bool,
+    /// How wide that column is while it is out: its edge is dragged, and the width is kept here (200 px by default). A
+    /// collapsed column is `VTAB_COLLAPSED_W` wide whatever this says.
+    pub vertical_tabs_width: f32,
+    /// The column at the left is collapsed to a narrow strip of icons, as a browser's vertical tabs. Off by default.
+    pub vertical_tabs_collapsed: bool,
     /// A new tab stands right after the one in front instead of at the end of the row.
     pub new_tabs_beside: bool,
     /// A folder asked for in a new tab that a tab already shows switches to that tab instead.
@@ -450,6 +483,8 @@ pub struct Settings {
     pub font: Option<String>,
     pub show_toolbar: bool,
     pub show_statusbar: bool,
+    /// Show the combined duration of selected video/audio files in the status bar. Off by default.
+    pub statusbar_media_duration: bool,
 
     // ---- Layout
     /// One layout/sort for every folder (off = each folder remembers its own).
@@ -478,6 +513,19 @@ pub struct Settings {
     pub confirm_delete: DeletePref,
     pub warn_extension_change: bool,
     pub select_on_hover: bool,
+    /// Total Commander's keys in the file list: F5 copies and F6 moves the selection to the other pane, F7 makes a folder, Insert
+    /// marks the item under the keyboard and steps on, Space marks, * marks all, F3 previews. Off: F5 refreshes and F6 switches
+    /// panes, as before.
+    pub tc_keys: bool,
+    /// Tab and Shift+Tab go round the window's parts: the tab bar (Left and Right pick a tab, Enter brings it forward), the sidebar
+    /// (Up and Down move, Enter opens), the left pane and the right one of a split tab. Off by default.
+    pub tab_focus_cycle: bool,
+    /// With `tc_keys`: F5, F6 and F8 (Delete) first show Total Commander's question: the items, and for a copy or a move the target
+    /// folder in a box that can be edited. Off: they act at once, as before.
+    pub tc_confirm_ops: bool,
+    /// Files dragged over a folder and held there for a moment open that folder (a list row, a sidebar place, a folder of the
+    /// address bar), as in Finder, so the drop can go deeper (`spring_load`).
+    pub spring_folders: bool,
     pub double_click_up: bool,
     /// A ".." row first in the file list, the folder above, as in Total Commander: a double click
     /// or Enter on it goes up. It is no item (nothing selects, counts, drags or deletes it). Off.
@@ -539,12 +587,15 @@ impl Default for Settings {
             columns_from_folder: false,
             show_hidden: false,
             preview_open: true,
+            preview_compare: false,
             sidebar_open: true,
             sidebar_rail: false,
             sidebar_width: 232.,
             sidebar_hidden: Vec::new(),
             sidebar_folded: Vec::new(),
             sidebar_tree: false,
+            sidebar_groups: Vec::new(),
+            sidebar_groups_on: false,
             sidebar_recent: 0,
             list_columns_first: false,
             expand_folders: true,
@@ -559,6 +610,8 @@ impl Default for Settings {
             run_in_background: false,
             show_perf_info: false,
             notify_long_ops: true,
+            sound_long_ops: false,
+            duplicates_min_mb: 1,
             auto_update: true,
             first_start_ms: 0,
             starts: 0,
@@ -574,6 +627,9 @@ impl Default for Settings {
             startup: StartupPref::Continue,
             startup_pages: Vec::new(),
             focus_new_tab: false,
+            vertical_tabs: false,
+            vertical_tabs_width: 200.0,
+            vertical_tabs_collapsed: false,
             new_tabs_beside: false,
             reuse_existing_tab: false,
             dual_pane_new_tabs: false,
@@ -593,6 +649,7 @@ impl Default for Settings {
             font: None,
             show_toolbar: true,
             show_statusbar: true,
+            statusbar_media_duration: false,
             sync_layout: false,
             default_sort: rf_core::SortKey::Name,
             default_sort_desc: false,
@@ -611,6 +668,10 @@ impl Default for Settings {
             confirm_delete: DeletePref::PermanentOnly,
             warn_extension_change: true,
             select_on_hover: false,
+            tc_keys: false,
+            tab_focus_cycle: false,
+            tc_confirm_ops: false,
+            spring_folders: false,
             double_click_up: true,
             parent_row: false,
             select_previous_on_up: true,
@@ -974,6 +1035,64 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod lenient_tests {
     use super::Settings;
+
+    /// Reading the headers of selected clips costs disk reads: off until the user turns it on.
+    #[test]
+    fn statusbar_media_duration_defaults_off_and_round_trips() {
+        assert!(!Settings::default().statusbar_media_duration);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().statusbar_media_duration);
+        let on = Settings { statusbar_media_duration: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&on).unwrap()).unwrap().statusbar_media_duration);
+    }
+
+    /// The round of Tab over the tab bar, the sidebar and the panes changes what Tab does: off until the user turns it on.
+    #[test]
+    fn tab_focus_cycle_defaults_off_and_round_trips() {
+        assert!(!Settings::default().tab_focus_cycle);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().tab_focus_cycle);
+        let custom = Settings { tab_focus_cycle: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().tab_focus_cycle);
+    }
+
+    /// Total Commander's keys change what F5 and F6 do: off until the user turns them on, and kept once on.
+    #[test]
+    fn tc_keys_default_off_and_round_trip() {
+        assert!(!Settings::default().tc_keys);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().tc_keys);
+        let custom = Settings { tc_keys: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().tc_keys);
+        assert!(!Settings::default().tc_confirm_ops);
+        let custom = Settings { tc_confirm_ops: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().tc_confirm_ops);
+    }
+
+    #[test]
+    fn vertical_tabs_default_off_and_round_trip() {
+        assert!(!Settings::default().vertical_tabs);
+        assert_eq!(Settings::default().vertical_tabs_width, 200.0);
+        assert!(!Settings::default().vertical_tabs_collapsed);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().vertical_tabs);
+        let custom = Settings { vertical_tabs: true, vertical_tabs_width: 240.0, vertical_tabs_collapsed: true, ..Default::default() };
+        let parsed = Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap();
+        assert!(parsed.vertical_tabs);
+        assert_eq!(parsed.vertical_tabs_width, 240.0);
+        assert!(parsed.vertical_tabs_collapsed);
+    }
+
+    #[test]
+    fn folder_groups_default_off_and_round_trip_beside_the_pins() {
+        let s = Settings::parse_lenient("pinned = ['/home/u/Work']\n").unwrap();
+        assert!(!s.sidebar_groups_on && s.sidebar_groups.is_empty(), "older settings files have no groups");
+        let groups = vec![
+            super::SidebarGroup { name: "Projects".into(), folders: vec!["/home/u/Projects/website".into(), "/home/u/Projects/app".into()], folded: false },
+            super::SidebarGroup { name: "Work".into(), folders: vec!["/home/u/Work/clients".into()], folded: true },
+        ];
+        let on = Settings { sidebar_groups_on: true, sidebar_groups: groups.clone(), pinned: s.pinned.clone(), ..Default::default() };
+        let back = Settings::parse_lenient(&toml::to_string_pretty(&on).unwrap()).unwrap();
+        assert!(back.sidebar_groups_on);
+        assert_eq!(back.sidebar_groups, groups);
+        assert_eq!(back.pinned, Some(vec![std::path::PathBuf::from("/home/u/Work")]), "the pins are a list of their own");
+    }
 
     #[test]
     fn unknown_values_fall_back_per_field() {

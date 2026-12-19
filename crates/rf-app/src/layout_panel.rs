@@ -14,7 +14,8 @@ use crate::folder_view::{FolderView, GridStyle, ViewMode};
 use crate::t;
 use crate::theme::{self, Palette};
 
-const WIDTH: f32 = 436.;
+/// (six layout tiles of 68 px since Photos came: the five of 76 px did not leave room for a sixth)
+const WIDTH: f32 = 476.;
 const STOPS: usize = 5;
 
 pub fn open(view: WeakEntity<FolderView>, dual: bool, shelf: bool, pos: Point<Pixels>, window: &mut Window, cx: &mut App) {
@@ -37,9 +38,9 @@ fn divider(p: &Palette) -> Div {
 }
 
 fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, shelf: Rc<Cell<bool>>, p: &Palette, _window: &mut Window, cx: &mut App) -> AnyElement {
-    let (mode, style, size, hidden) = {
+    let (mode, style, size, hidden, compared, subfolders) = {
         let r = v.read(cx);
-        (r.view_mode, r.grid_style, r.layout_size(), r.filter.show_hidden)
+        (r.view_mode, r.grid_style, r.layout_size(), r.filter.show_hidden, r.is_compared(), r.compare_subfolders())
     };
     let s = cx.global::<crate::settings::Settings>().clone();
     let weak = v.downgrade();
@@ -50,7 +51,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         let w = weak.clone();
         v_flex()
             .id(id)
-            .w(px(76.))
+            .w(px(68.))
             .h(px(68.))
             .gap_1()
             .items_center()
@@ -74,7 +75,8 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .child(tile("lt-list", L::TextAlignJustify, t!("List"), ViewMode::Grid, GridStyle::List))
         .child(tile("lt-cards", L::LayoutList, t!("Cards"), ViewMode::Grid, GridStyle::Cards))
         .child(tile("lt-grid", L::LayoutGrid, t!("Grid"), ViewMode::Grid, GridStyle::Tiles))
-        .child(tile("lt-cols", L::Columns3, t!("Columns"), ViewMode::Columns, GridStyle::Tiles));
+        .child(tile("lt-cols", L::Columns3, t!("Columns"), ViewMode::Columns, GridStyle::Tiles))
+        .child(tile("lt-photos", L::Images, t!("Photos"), ViewMode::Grid, GridStyle::Photos));
 
     // ---- size slider (Details row height / grid tile size)
     let enabled = size.is_some();
@@ -204,6 +206,26 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                 window.refresh();
             }),
         ))
+        // (only while the tab is split: comparing is between its two panes)
+        .when(d, |el| {
+            el.child(row(
+                t!("Compare panes"),
+                crate::settings_view::switch("lt-compare", p, compared, move |window, cx| {
+                    let _ = owner.update(cx, |_, w, cx| w.dispatch_action(Box::new(crate::actions::ComparePanes), cx));
+                    window.refresh();
+                }),
+            ))
+        })
+        // (off unless asked for: walking two whole trees reads every folder in them)
+        .when(d && compared, |el| {
+            el.child(row(
+                t!("Compare subfolders too"),
+                crate::settings_view::switch("lt-compare-sub", p, subfolders, move |window, cx| {
+                    let _ = owner.update(cx, |_, w, cx| w.dispatch_action(Box::new(crate::actions::CompareSubfolders), cx));
+                    window.refresh();
+                }),
+            ))
+        })
         .child(row(
             t!("Shelf"),
             crate::settings_view::switch("lt-shelf", p, sh, move |window, cx| {
