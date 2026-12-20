@@ -1,18 +1,25 @@
-Tabs can be pinned and named, dual pane shows each pane's path, the sidebar can fold its sections and list recent folders, and archives nested in archives now open.
+A converter in the right-click menu, a Photos view, pane comparison, Total Commander keys, vertical tabs, a duplicate finder and screen reader support.
 
-## What's new since 0.14.4
+## What's new since 0.15.0
 
-- **Tabs.** Right-click a tab to **Pin** it (it keeps a small slot at the left and can't be closed by accident) or **Rename** it. Open tabs, pins and names survive the restart after an update. Two new settings, both off by default: new tabs can open beside the current one, and opening a folder that is already open in a tab switches to that tab.
-- **Dual pane.** Each pane shows its own path above it, and a click on any folder in the path goes there. Optional Back and Up buttons on each pane. You can choose which pane closes when dual pane is switched off: the right one, the left one, or the one not in use.
-- **Sidebar.** Click a section heading to fold it. **Recent folders** (Settings → Sidebar sections; off, 5 or 10) lists the folders you visited last, under the pins.
-- **Files and folders.** The filter takes a regular expression after `re:`. **New → Folders from a list…** makes a folder for each line you type. The right-click menu can show **Move to a folder** (Settings → Context menu options). Tags follow files and folders when they are moved. An optional `..` row at the top of the list goes up a folder. Clicking a group heading selects its files.
-- **Archives.** A ZIP inside a ZIP (or any archive inside another) opens like one on disk. Inside an open archive the command bar has an **Extract** button. Extracting stops before it starts when the destination doesn't have the space.
-- **Preview pane.** CSV and TSV files show as a table.
-- **Columns view.** Folders inside archives list their files in every column, the columns get a horizontal scrollbar, and dropping files on a side column moves them into that column's folder.
-- **Grid view** can show each item's size under its name (a switch in Settings).
-- **Command palette:** Toggle single-click to open.
+- **Convert.** Right-click pictures, documents, tables or audio and pick **Convert**: pictures to JPEG, PNG, WebP, AVIF, JPEG XL, TIFF, BMP, GIF, ICO, QOI or PDF; text and documents to TXT, Markdown, HTML, PDF or DOCX (and DOCX, EPUB and ODT to text); PDF pages to PNG or JPEG; tables between CSV, TSV, XLSX, ODS, JSON, HTML and Markdown; audio to MP3, FLAC or WAV. Shift+click a format for its options. Archives convert between zip, 7z and tar.zst, and no file is ever replaced.
+- **Photos view** (Ctrl+Shift+6). Pictures and videos sit in rows at their own shapes, none cropped, under a header for each month.
+- **Compare.** Shift+F2 compares the two panes of a split tab, subfolders and contents too if you like, and **Select what's different** picks what to copy across. Space with two files selected shows them side by side with the changes marked. The preview pane can compare two files too (a switch in Settings).
+- **Disk usage** has a **Duplicates** tab. It ticks the extra copies of each file, keeps the newest, and moves the ticked ones to the Trash after checking that nothing changed since the search.
+- **Quick jump** (Ctrl+G) goes to open, pinned and recent folders, or any folder or file in the index as you type.
+- **Tabs** can stand in a column at the left, which can be widened or collapsed to icons.
+- **Sidebar.** **Folder groups** under names of your own, below the pins.
+- **Keyboard.** Total Commander keys in the file list (F5 copy, F6 move, F7 new folder, F8 delete, Insert, Space and * to mark), with an optional question first. Tab can go round the tab bar, the sidebar and the panes.
+- **Details view** sorts by up to four columns with Shift+click on the headers.
+- **Drag and drop.** Holding files over a folder for a moment opens it (spring-loaded folders).
+- **Status bar** can show the total length of the selected videos and audio.
+- **Sound.** A copy or move that took longer than 10 seconds can play a sound when it finishes.
+- **Screen readers.** Orca can read the file list, tabs, sidebar and toolbar.
+- **Columns view.** Clicks and keys work as in the macOS app, every column has a right-click menu, columns can be widened, and they can start at the current folder.
 
-**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.15.0 available"). From 0.7.0 or older, install by hand once as below.
+Vertical tabs, folder groups, Total Commander keys, Tab round the window, spring-loaded folders, the media duration, the finish sound and comparing in the preview pane are off by default: turn them on in Settings.
+
+**Updating:** from 0.8.0 or newer, Settings → About → Install (or the dot on Settings, or the status bar's "rfiles 0.16.0 available"). From 0.7.0 or older, install by hand once as below.
 
 ## Install
 

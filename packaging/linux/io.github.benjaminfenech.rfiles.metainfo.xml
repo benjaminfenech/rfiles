@@ -32,6 +32,17 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.16.0" date="2026-12-20">
+      <description>
+        <p>
+          Convert pictures, documents, tables, audio and archives from the right-click menu; a
+          Photos view; compare the two panes or two files; a Duplicates tab in Disk usage; quick
+          jump with Ctrl+G; tabs in a column at the left; folder groups in the sidebar; Total
+          Commander keys; sorting by several columns; spring-loaded folders; total media duration
+          in the status bar; a sound when long copies finish; and screen reader support.
+        </p>
+      </description>
+    </release>
     <release version="0.15.0" date="2026-12-18">
       <description>
         <p>
