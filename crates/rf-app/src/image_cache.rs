@@ -186,6 +186,9 @@ impl ImageCache {
     /// Small shell icon for a row. Generic types are cached per extension, folders once.
     pub fn icon(&mut self, dir: &Path, e: &Entry, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let unique = !e.is_dir() && has_unique_icon(&e.ext);
+        if let Some(r) = self.theme_icon(e, unique, ICON_PX, cx) {
+            return r;
+        }
         let key = if e.is_dir() {
             key_of(&[&"dir", &ICON_PX])
         } else if unique {
@@ -216,6 +219,12 @@ impl ImageCache {
 
     pub fn thumbnail(&mut self, dir: &Path, e: &Entry, size: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let wants_thumb = crate::icons::has_thumbnail(e);
+        // a content picture (a photo's, a video's) wins over the theme's icon for its type
+        if !wants_thumb
+            && let Some(r) = self.theme_icon(e, !e.is_dir() && has_unique_icon(&e.ext), size, cx)
+        {
+            return r;
+        }
         let per_file = wants_thumb || (!e.is_dir() && has_unique_icon(&e.ext));
         let key = if per_file {
             key_of(&[&"thumb", &dir, &&*e.name, &e.modified_ms, &size])
@@ -232,6 +241,18 @@ impl ImageCache {
         self.evict_over_budget();
         self.release_evicted(cx);
         r
+    }
+
+    /// The theme folder's picture for `e` at `size`, when the theme has one for it (`Some(None)`: it does, and is still being
+    /// drawn); `None`: no theme picture, the usual icon. `own_picture`: the item has an icon of its own (a launcher's), which
+    /// stays unless the theme has a picture for exactly its extension. Keyed by the picture's own path, so another theme
+    /// (or none) never gets this one's.
+    fn theme_icon(&mut self, e: &Entry, own_picture: bool, size: u32, cx: &mut Context<Self>) -> Option<Option<Arc<RenderImage>>> {
+        let file = crate::themes::icon_file(e.is_dir(), &e.ext, own_picture)?;
+        let key = key_of(&[&"theme", &file, &size]);
+        let r = self.lookup(key, || Request { key, path: file, size, kind: Kind::Picture }, false);
+        self.release_evicted(cx);
+        Some(r)
     }
 
     pub fn cancel_pending(&mut self) {

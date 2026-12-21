@@ -563,6 +563,7 @@ fn file_title(p: &std::path::Path) -> SharedString {
 
 impl Render for LookWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::settings::apply_text_size(window);
         super::trace::mark("window drawn");
         let p = Palette::for_window(window);
         let overlay = self.overlay_titlebar;

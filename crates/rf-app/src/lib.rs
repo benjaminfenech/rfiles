@@ -58,6 +58,7 @@ mod quick_jump;
 mod quick_search;
 mod recycle_view;
 mod theme;
+mod themes;
 mod workspace;
 mod sys;
 mod search_filters;

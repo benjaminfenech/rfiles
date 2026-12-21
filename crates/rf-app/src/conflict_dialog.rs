@@ -356,6 +356,7 @@ fn button(p: &Palette, id: &'static str, text: &'static str, primary: bool) -> S
 
 impl Render for ConflictView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::settings::apply_text_size(window);
         let p = Palette::for_window(window);
         let n = self.list.len();
         let place = |c: Option<&Conflict>, dst: bool| {
