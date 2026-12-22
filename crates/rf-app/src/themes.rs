@@ -17,6 +17,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use gpui_kit::Hsla;
@@ -49,6 +50,14 @@ pub struct Theme {
 }
 
 static CURRENT: RwLock<Option<Arc<Theme>>> = RwLock::new(None);
+/// Bumped each time the theme in use is read (another theme, or the same one again): pictures drawn from its files before
+/// are stale, since a file of the same path may now hold another picture.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// See [`GENERATION`]: the image cache keys theme pictures by it and drops the older ones.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
 
 /// `<settings folder>/themes`.
 pub fn dir() -> Option<PathBuf> {
@@ -85,6 +94,7 @@ pub fn set(name: &str) {
     if let Ok(mut c) = CURRENT.write() {
         *c = theme;
     }
+    GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Reads the theme in use again (after its files changed): Settings' "Reload" next to the picker.
@@ -286,6 +296,14 @@ fn pick_icon(icons: &HashMap<String, PathBuf>, is_dir: bool, ext: &str, own_pict
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Read the theme folder again" must make edited pictures show: every read is a new generation.
+    #[test]
+    fn reading_the_theme_again_is_a_new_generation() {
+        let g = generation();
+        reload("");
+        assert!(generation() > g);
+    }
 
     #[test]
     fn font_and_size_are_independent_of_the_palette() {

@@ -19,7 +19,8 @@ themes/
 ```
 
 Every part is optional: a theme can be colours only, icons only, or just a font. After editing a
-theme's files, use "Read the theme folder again" in Settings to see the change.
+theme's files, use "Read the theme folder again" in Settings to see the change. A picture that
+cannot be drawn (a broken SVG, say) is left out: those items keep rfiles' usual icon.
 
 ## Colours
 

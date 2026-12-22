@@ -29,6 +29,9 @@ pub struct ImageCache {
     tick: u64,
     /// Evicted images whose GPU atlas tiles must be released (see `release_evicted`).
     evicted: Vec<Arc<RenderImage>>,
+    /// Keys of the theme pictures asked for, and the theme generation they were drawn from (see `theme_icon`).
+    theme_keys: Vec<u64>,
+    theme_gen: u64,
     _task: Task<()>,
 }
 
@@ -119,6 +122,8 @@ impl ImageCache {
             thumb_cost: 0,
             tick: 0,
             evicted: Vec::new(),
+            theme_keys: Vec::new(),
+            theme_gen: crate::themes::generation(),
             _task: task,
         }
     }
@@ -244,15 +249,38 @@ impl ImageCache {
     }
 
     /// The theme folder's picture for `e` at `size`, when the theme has one for it (`Some(None)`: it does, and is still being
-    /// drawn); `None`: no theme picture, the usual icon. `own_picture`: the item has an icon of its own (a launcher's), which
-    /// stays unless the theme has a picture for exactly its extension. Keyed by the picture's own path, so another theme
-    /// (or none) never gets this one's.
+    /// drawn); `None`: no theme picture, or one that could not be drawn, so the usual icon. `own_picture`: the item has an
+    /// icon of its own (a launcher's), which stays unless the theme has a picture for exactly its extension. Keyed by the
+    /// picture's own path and the theme's generation, so another theme (or none) never gets this one's, and a theme read
+    /// again draws its files again (an edited `folder.svg` keeps its path).
     fn theme_icon(&mut self, e: &Entry, own_picture: bool, size: u32, cx: &mut Context<Self>) -> Option<Option<Arc<RenderImage>>> {
+        self.forget_stale_theme_pictures();
         let file = crate::themes::icon_file(e.is_dir(), &e.ext, own_picture)?;
-        let key = key_of(&[&"theme", &file, &size]);
+        let key = key_of(&[&"theme", &file, &size, &self.theme_gen]);
+        match self.map.get(&key) {
+            // a broken picture: the usual icon instead of none
+            Some(Slot::Failed) => return None,
+            None => self.theme_keys.push(key),
+            _ => {}
+        }
         let r = self.lookup(key, || Request { key, path: file, size, kind: Kind::Picture }, false);
         self.release_evicted(cx);
         Some(r)
+    }
+
+    /// After the theme was read again (or changed), drops the pictures drawn from its old files. A picture still being drawn
+    /// is dropped too: its answer finds no pending slot and is ignored.
+    fn forget_stale_theme_pictures(&mut self) {
+        let generation = crate::themes::generation();
+        if generation == self.theme_gen {
+            return;
+        }
+        self.theme_gen = generation;
+        for key in std::mem::take(&mut self.theme_keys) {
+            if let Some(Slot::Ready(img)) = self.map.remove(&key) {
+                self.evicted.push(img);
+            }
+        }
     }
 
     pub fn cancel_pending(&mut self) {
