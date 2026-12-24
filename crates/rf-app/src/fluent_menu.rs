@@ -576,6 +576,7 @@ impl MenuView {
 
 impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::settings::apply_text_size(window);
         let p = Palette::for_window(window);
         let vp = window.viewport_size();
         let area = Bounds::new(point(px(0.), px(0.)), vp);

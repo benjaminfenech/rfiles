@@ -488,6 +488,11 @@ pub struct Settings {
     pub background_opacity: f32,
     /// UI font family; `None` = Segoe UI Variable / system.
     pub font: Option<String>,
+    /// The text size of the windows, percent of the usual (87, 93, 100, 112 or 125). It sets the windows' base size, which the
+    /// texts are measured in. A theme folder's `text_percent` wins while the theme is chosen.
+    pub text_percent: u16,
+    /// The theme folder in use (`themes/<name>` in the settings folder: colours, icons, font, text size); empty: none.
+    pub theme_folder: String,
     pub show_toolbar: bool,
     pub show_statusbar: bool,
     /// Show the combined duration of selected video/audio files in the status bar. Off by default.
@@ -660,6 +665,8 @@ impl Default for Settings {
             background_image: None,
             background_opacity: 0.2,
             font: None,
+            text_percent: 100,
+            theme_folder: String::new(),
             show_toolbar: true,
             show_statusbar: true,
             statusbar_media_duration: false,
@@ -907,6 +914,9 @@ impl Settings {
         crate::background::sync_tray(self.run_in_background);
         rf_core::format::set_date_format(&self.date_pattern, self.relative_dates);
         rf_core::format::set_decimal_sizes(self.decimal_sizes);
+        // the theme first: its text size wins over the personal one
+        crate::themes::set(&self.theme_folder);
+        TEXT_PERCENT.store(crate::themes::text_percent().unwrap_or(self.text_percent), Ordering::Relaxed);
         SOLID.store(self.backdrop == BackdropPref::Solid, Ordering::Relaxed);
         ANIM.store(self.animations as u8, Ordering::Relaxed);
         DRIVE_NAMES.store(self.drive_names as u8, Ordering::Relaxed);
@@ -955,8 +965,9 @@ pub fn apply_component_theme(cx: &mut App) {
     // The component root paints the theme background under every window; keep it clear so
     // the Mica backdrop shows through (our own surfaces bring their own fills).
     Theme::update(cx, |t| t.background = gpui_kit::transparent_black());
-    // the chosen font, else Windows 11's own typeface (optical sizes) when present
-    if let Some(f) = cx.global::<Settings>().font.clone() {
+    // the theme folder's font while it is available, else the chosen font, else the desktop's
+    crate::themes::prepare_font(cx);
+    if let Some(f) = crate::themes::font().or_else(|| cx.global::<Settings>().font.clone()) {
         Theme::update(cx, |t| t.font_family = f.into());
     } else if std::path::Path::new(r"C:\Windows\Fonts\SegUIVar.ttf").exists() {
         Theme::update(cx, |t| t.font_family = "Segoe UI Variable Text".into());
@@ -1049,12 +1060,49 @@ pub fn local_data_dir() -> Option<std::path::PathBuf> {
     dirs::data_local_dir().map(|d| d.join("rfiles"))
 }
 
-/// `%APPDATA%\rfiles`, or `RFILES_CONFIG_DIR` when set (portable use, tests).
+/// The windows' text size, percent of the usual (`Settings::text_percent`, or the theme folder's).
+static TEXT_PERCENT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(100);
+
+/// The windows' base size (`rem`) for a text size in percent; 16 px is the usual.
+pub fn rem_for(percent: u16) -> f32 {
+    16.0 * f32::from(percent.clamp(75, 125)) / 100.0
+}
+
+/// The base size the windows' texts are measured in now.
+pub fn text_rem() -> f32 {
+    rem_for(TEXT_PERCENT.load(Ordering::Relaxed))
+}
+
+/// Gives a window the text size (Settings > Appearance > Text size). Called at the top of each window's render.
+pub fn apply_text_size(window: &mut gpui_kit::Window) {
+    let rem = gpui_kit::px(text_rem());
+    if window.rem_size() != rem {
+        window.set_rem_size(rem);
+    }
+}
+
+/// `~/.config/rfiles`, or `RFILES_CONFIG_DIR` when set (portable use, tests).
 pub fn app_dir() -> Option<std::path::PathBuf> {
     if let Some(d) = std::env::var_os("RFILES_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(std::path::PathBuf::from(d));
     }
     dirs::config_dir().map(|d| d.join("rfiles"))
+}
+
+#[cfg(test)]
+mod text_size_tests {
+    #[test]
+    fn the_text_size_sets_the_base_size_within_its_range() {
+        assert_eq!(super::rem_for(100), 16.0);
+        assert_eq!(super::rem_for(125), 20.0);
+        assert_eq!(super::rem_for(75), 12.0);
+        assert_eq!(super::rem_for(0), 12.0, "a broken settings file cannot make the text vanish");
+        assert_eq!(super::rem_for(400), 20.0);
+        // an old settings file without the field reads as the usual size
+        let s = super::Settings::parse_lenient("").unwrap();
+        assert_eq!(s.text_percent, 100);
+        assert!(s.theme_folder.is_empty());
+    }
 }
 
 #[cfg(test)]

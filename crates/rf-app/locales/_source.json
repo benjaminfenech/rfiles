@@ -6532,5 +6532,51 @@
   "id": "268413c9",
   "en": "After creating a new file or folder, open its name for editing at once with the name selected. Off: the new item is only selected.",
   "new": true
+ },
+ {
+  "id": "3d85ab26",
+  "en": "Theme folder"
+ },
+ {
+  "id": "ba9dda28",
+  "en": "A folder in the themes folder: its theme.toml sets colours, font and text size, its icons folder the icons of files and folders. The format is in docs/themes.md on GitHub.",
+  "new": true
+ },
+ {
+  "id": "c31c7e3c",
+  "en": "Open the themes folder"
+ },
+ {
+  "id": "9b4b0065",
+  "en": "Read the theme folder again",
+  "new": true
+ },
+ {
+  "id": "595da149",
+  "en": "After changing its files",
+  "new": true
+ },
+ {
+  "id": "2b4899c2",
+  "en": "The theme folder sets its own while it is chosen",
+  "new": true
+ },
+ {
+  "id": "4880662c",
+  "en": "Small"
+ },
+ {
+  "id": "3dfa3cdb",
+  "en": "Smaller",
+  "new": true
+ },
+ {
+  "id": "f18b9f54",
+  "en": "Large"
+ },
+ {
+  "id": "64cb88d2",
+  "en": "Larger",
+  "new": true
  }
 ]

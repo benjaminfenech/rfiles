@@ -125,6 +125,8 @@ impl Palette {
             // "Solid" material: Windows 11's plain window color instead of Mica
             p.window_bg = if p.dark { hex(0x202020) } else { hex(0xF3F3F3) };
         }
+        // the theme folder's colours over the built-in ones
+        crate::themes::apply(&mut p);
         p
     }
 }

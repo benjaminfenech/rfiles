@@ -361,6 +361,7 @@ fn button(id: &'static str, label: String, primary: bool, p: &Palette) -> Statef
 
 impl Render for PickerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::settings::apply_text_size(window);
         let p = Palette::for_window(window);
         if let Some(n) = self.pending_name.take() {
             self.name.update(cx, |s, cx| s.set_value(n, window, cx));

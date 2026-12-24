@@ -1111,6 +1111,46 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         },
         cx,
     ));
+    // the theme folder: colours, icons, font and text size of the user's own (docs/themes.md)
+    let themes = crate::themes::list();
+    let cur_theme = s.theme_folder.clone();
+    let none = t!("None").to_string();
+    let shown_theme = if cur_theme.is_empty() { none.clone() } else { cur_theme.clone() };
+    v.push(card(
+        p,
+        L::Palette,
+        t!("Theme folder"),
+        Some(t!("A folder in the themes folder: its theme.toml sets colours, font and text size, its icons folder the icons of files and folders. The format is in docs/themes.md on GitHub.")),
+        select_box("theme-folder", p, shown_theme, move |_| {
+            std::iter::once(String::new())
+                .chain(themes.iter().cloned())
+                .map(|name| {
+                    let label = if name.is_empty() { none.clone() } else { name.clone() };
+                    Choice::new(label, name == cur_theme, move |_, cx| {
+                        let n = name.clone();
+                        settings::update(cx, |s| s.theme_folder = n)
+                    })
+                })
+                .collect()
+        }),
+    ));
+    v.push(link_row(p, "open-themes", L::FolderOpen, t!("Open the themes folder"), None, |_, _| {
+        if let Some(d) = crate::themes::dir() {
+            let _ = std::fs::create_dir_all(&d);
+            std::thread::spawn(move || {
+                if let Err(e) = rf_linux::shell::open(&d) {
+                    log::warn!("themes folder: {e:#}");
+                }
+            });
+        }
+    }));
+    if !s.theme_folder.is_empty() {
+        v.push(link_row(p, "reload-theme", L::RefreshCw, t!("Read the theme folder again"), Some(t!("After changing its files")), |_, cx| {
+            let name = cx.global::<settings::Settings>().theme_folder.clone();
+            crate::themes::reload(&name);
+            settings::update(cx, |_| {});
+        }));
+    }
     // font
     let fonts = font_choices(cx);
     let current_font = s.font.clone().unwrap_or_default();
@@ -1135,6 +1175,21 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 })
                 .collect()
         }),
+    ));
+    // the text size: the windows' base size, which their texts are measured in
+    let theme_size = crate::themes::text_percent();
+    v.push(card(
+        p,
+        L::ALargeSmall,
+        t!("Text size"),
+        theme_size.is_some().then(|| t!("The theme folder sets its own while it is chosen")),
+        dropdown(
+            "text-size",
+            p,
+            u32::from(s.text_percent),
+            vec![(87, t!("Small").into()), (93, t!("Smaller").into()), (100, t!("Normal").into()), (112, t!("Large").into()), (125, t!("Larger").into())],
+            |s, v| s.text_percent = v as u16,
+        ),
     ));
     v.push(card(p, L::PanelTop, t!("Show toolbar"), Some("Ctrl+Shift+B"), sw("toolbar", p, s.show_toolbar, |s, v| s.show_toolbar = v)));
     v.push(card(p, L::PanelBottom, t!("Show status bar"), None, sw("statusbar", p, s.show_statusbar, |s, v| s.show_statusbar = v)));
@@ -1220,7 +1275,8 @@ fn hsla_alpha(c: u32, a: f32) -> Hsla {
 
 /// Installed UI-friendly fonts (curated, only those present).
 fn font_choices(cx: &App) -> Vec<String> {
-    let all: HashSet<String> = cx.text_system().all_font_names().into_iter().collect();
+    // (a theme folder's own font is not offered: it is the theme's, while it is chosen)
+    let all: HashSet<String> = crate::themes::personal_fonts(cx).into_iter().collect();
     [
         "Segoe UI Variable Text",
         "Segoe UI",

@@ -18,6 +18,8 @@ pub enum Kind {
     Icon,
     /// Real thumbnail if the shell has one; otherwise falls back to the icon.
     Thumbnail,
+    /// The picture file itself (`.svg`, `.png`, `.ico` ...) brought to the size: a theme folder's icons.
+    Picture,
 }
 /// Starts GDI+ once and never shuts it down.
 ///
@@ -42,6 +44,9 @@ pub(crate) fn rgba_to_bgra(img: image::RgbaImage) -> Bgra {
 /// An icon (`Kind::Icon`) or a thumbnail, at most `size` pixels on its longer side. A file
 /// without a thumbnail gets its icon at that size.
 pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
+    if kind == Kind::Picture {
+        return crate::xdg_icons::render_file(path, size).ok_or_else(|| anyhow::anyhow!("can't draw {}", path.display()));
+    }
     if kind == Kind::Thumbnail {
         match crate::xdg_thumbs::thumbnail(path, size) {
             Ok(img) => return Ok(rgba_to_bgra(img)),
@@ -160,5 +165,29 @@ impl ThumbPool {
     /// Drops queued work (e.g. on navigation).
     pub fn clear(&self) {
         self.stack.lock().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A theme folder's icon is the picture file itself, drawn at the size asked for (an SVG scaled, a PNG resized).
+    #[test]
+    fn a_picture_is_drawn_at_the_size_asked_for() {
+        let dir = std::env::temp_dir().join(format!("rf-picture-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = dir.join("folder.svg");
+        std::fs::write(&svg, r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#268BD2"/></svg>"##).unwrap();
+        let b = get_image(&svg, 32, Kind::Picture).unwrap();
+        assert_eq!((b.width, b.height), (32, 32));
+        // blue, as BGRA
+        assert_eq!(&b.data[..4], &[0xD2, 0x8B, 0x26, 0xFF]);
+        let png = dir.join("pdf.png");
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([255, 0, 0, 255])).save(&png).unwrap();
+        let b = get_image(&png, 32, Kind::Picture).unwrap();
+        assert_eq!((b.width, b.height), (32, 32));
+        assert!(get_image(&dir.join("missing.svg"), 32, Kind::Picture).is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
